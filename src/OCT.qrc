@@ -1,0 +1,18 @@
+<RCC>
+    <qresource prefix="/">
+        <file>resource/icons/1d.png</file>
+        <file>resource/icons/2d.png</file>
+        <file>resource/icons/3d.png</file>
+        <file>resource/icons/record.png</file>
+        <file>resource/icons/scan.png</file>
+        <file>resource/icons/stop.png</file>
+        <file>resource/triangle_off.png</file>
+        <file>resource/triangle_on.png</file>
+        <file>resource/icons/settings.png</file>
+        <file>resource/icons/calibration.png</file>
+        <file>resource/icons/reset_view.png</file>
+        <file>resource/icons/reference.png</file>
+        <file>resource/icons/depth_measure.png</file>
+        <file>resource/icons/focus.png</file>
+    </qresource>
+</RCC>

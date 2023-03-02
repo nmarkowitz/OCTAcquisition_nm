@@ -1,0 +1,128 @@
+#include "Global.h"
+#include <QApplication>
+#include <QSettings>
+#include "DataStructures.h"
+#include <QDebug>
+
+Global* Global::SelfPointer = NULL;
+
+QVariantMap Global::mSettingsGeneral = QVariantMap();
+QVariantMap Global::mSettingsAveraging = QVariantMap();
+QVariantMap Global::mSettingsScanPattern = QVariantMap();
+QVariantMap Global::mSettingsRecording = QVariantMap();
+QVariantMap Global::mSettingsProcessing = QVariantMap();
+QVariantMap Global::mSettingsFocusDepth = QVariantMap();
+QVariantList Global::mObjectives = QVariantList();
+QString Global::mConfigPath = "e:\\src\\OCT\\src\\resource\\config\\";
+
+Global::Global() : QObject()
+{
+    SelfPointer = this;
+    Initialize();
+}
+
+Global::~Global()
+{
+    QSettings s;
+    s.setValue("Settings/General", mSettingsGeneral);
+    s.setValue("Settings/ScanPattern", mSettingsScanPattern);
+    mSettingsAveraging["AScanAveraging"] = 1;
+    mSettingsAveraging["BScanAveraging"] = 1;
+    s.setValue("Settings/Averaging", mSettingsAveraging);
+    s.setValue("Settings/Processing", mSettingsProcessing);
+    s.setValue("Settings/Recording", mSettingsRecording);
+    s.setValue("Settings/FocusDepth", mSettingsFocusDepth);
+}
+
+void Global::Initialize()
+{
+    qApp->setApplicationName("OCT");
+    qApp->setOrganizationName("MGH");
+    qApp->setOrganizationDomain("nmr.mgh.harvard.edu");
+
+    m_nScanMode = Global::Mode2D;
+
+    QSettings s;
+    mSettingsGeneral = s.value("Settings/General").toMap();
+    if (mSettingsGeneral.isEmpty())
+    {
+        mSettingsGeneral["TransferGeometrySettings"] = true;
+        mSettingsGeneral["ActivateDataset"] = true;
+        mSettingsGeneral["ShowMenuBar"] = true;
+    }
+    if (mSettingsGeneral["SurfaceFindingDepth"].toInt() == 0)
+    {
+        mSettingsGeneral["SurfaceFindingDepth"] = 70;
+        mSettingsGeneral["SurfaceFindingOffset"] = 15;
+    }
+    if (mSettingsGeneral["FocusLayerCount"].toInt() == 0)
+    {
+        mSettingsGeneral["FocusLayerCount"] = 20;
+        mSettingsGeneral["FocusLayerDepth"] = 5;
+        mSettingsGeneral["FocusLayerOffset"] = 25;
+    }
+
+    mSettingsScanPattern = s.value("Settings/ScanPattern").toMap();
+    if (mSettingsScanPattern.isEmpty())
+    {
+        mSettingsScanPattern["SizeX"] = 512;
+        mSettingsScanPattern["SizeY"] = 512;
+        mSettingsScanPattern["SizeZ"] = 1024;
+        mSettingsScanPattern["FovX"] = 1;
+        mSettingsScanPattern["FovY"] = 1;
+        mSettingsScanPattern["FovZ"] = 3.65;
+
+        mSettingsScanPattern["PixelSizeX"] =
+        mSettingsScanPattern["PixelSizeY"] = 1.0*1000/512;
+        mSettingsScanPattern["PixelSizeZ"] = 3.65*1000/1024;
+
+        mSettingsScanPattern["AutoStop3D"] = true;
+    }
+    mSettingsAveraging = s.value("Settings/Averaging").toMap();
+    if (mSettingsAveraging.isEmpty())
+    {
+        mSettingsAveraging["AScanAveraging"] = 1;
+        mSettingsAveraging["BScanAveraging"] = 1;
+        mSettingsAveraging["SpectrumAveraging"] = 1;
+        mSettingsAveraging["Speed"] = 48;
+    }
+
+    mSettingsProcessing = s.value("Settings/Processing").toMap();
+    if (mSettingsProcessing.isEmpty())
+    {
+        mSettingsProcessing["UndersamplingFilter"] = true;
+        mSettingsProcessing["DispersionCompensation"] = true;
+        mSettingsProcessing["DispersionFactor"] = 10;
+        mSettingsProcessing["ApodizationWindow"] = SettingsProcessing::Gaussian;
+    }
+
+    mSettingsRecording = s.value("Settings/Recording").toMap();
+    if (mSettingsRecording.isEmpty())
+    {
+        mSettingsRecording["NumberOfFrames"] = 20;
+    }
+
+    mSettingsFocusDepth = s.value("Settings/FocusDepth").toMap();
+    if (mSettingsFocusDepth.isEmpty())
+    {
+        mSettingsFocusDepth["ZPixelSize"] = 2.9;
+        mSettingsFocusDepth["ErrorDepth"] = 5;
+        mSettingsFocusDepth["IntendedDepth"] = 50;
+        mSettingsFocusDepth["ThresholdSurfaceDiff"] = 5.5;
+        mSettingsFocusDepth["ThresholdDepthStep"] = 10;
+    }
+}
+
+Global* Global::ptr()
+{
+    return SelfPointer;
+}
+
+void Global::SetScanMode(int n)
+{
+    if (n != m_nScanMode)
+    {
+        m_nScanMode = n;
+        emit ScanModeChanged(n);
+    }
+}

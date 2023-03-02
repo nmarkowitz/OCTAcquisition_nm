@@ -1,0 +1,47 @@
+{ 
+	"objectives": 
+	[
+		{
+			"name": "dual cam no dispcomp",
+			"volt_x": 1284.5,
+			"volt_y": 1377.2,
+			"dispersion_compensation": ""
+		},
+		{
+			"name": "PSThorlabs_LSM03_TDE40",
+			"volt_x": 1284.5,
+			"volt_y": 1377.2,
+			"dispersion_compensation": "DispersionCompensation_Telesto2_OCT_LSM03_TDE400_22.txt"
+		},
+		{
+			"name": "PSThorlabs_LSM03_spacer_air",
+			"volt_x": 1284.5,
+			"volt_y": 1377.2,
+			"dispersion_compensation": "DispersionCompensation_Telesto2_OCT_LSM03_air0_22.txt"
+		},
+		{
+			"name": "PSThorlabs_LSM03_spacer_water",
+			"volt_x": 1284.5,
+			"volt_y": 1377.2,
+			"dispersion_compensation": "DispersionCompensation_new_LSM03_spacer_water.txt"
+		},
+		{
+			"name": "lsm54_no dispcomp",
+			"volt_x": 1871.2,
+			"volt_y": 2023.4,
+			"dispersion_compensation": "DispersionCompensation_Telesto2_OCT_LSM03_TDE400_22.txt"
+		},
+		{
+			"name": "40x",
+			"volt_x": 158.9,
+			"volt_y": 173.4,
+			"dispersion_compensation": "DispersionCompensation_40x0_12.txt"
+		},
+		{
+			"name": "40x_no dispcomp",
+			"volt_x": 158.9,
+			"volt_y": 173.4,
+			"dispersion_compensation": ""
+		}
+   ]
+}

@@ -1,0 +1,188 @@
+#ifndef DataProcessor_H
+#define DataProcessor_H
+
+#include <QObject>
+#include "fftw3.h"
+#include <QMutex>
+
+class Spline3;
+
+class DataProcessor : public QObject
+{
+    Q_OBJECT
+public:
+    explicit DataProcessor(QObject *parent = 0);
+    virtual ~DataProcessor();
+
+    enum PROCESS_MODE { PM_Reference = 0, PM_Scan, PM_Focus, PM_DepthMeasurement };
+
+//    void PerformFFT_Bscan (int, int, float*,fftwf_complex**, float**);
+    void PerformFFT_Bscan_complex (int N, int M, fftwf_complex* Bscan, fftwf_complex** out, float** Profile);
+
+    int GetMode()
+    {
+        return m_nMode;
+    }
+
+    void CopyReference(DataProcessor* src);
+
+    void ReadDispComp(const QString& fn);
+
+    void CopyDispComp(DataProcessor* src);
+
+    bool IsDualSource()
+    {
+        return m_bDualSource;
+    }
+
+    bool IsSecondCamera()
+    {
+        return m_bSecondCamera;
+    }
+
+    void FocusFitting3D(float* data_in, int nx, int nz, int ny, float* focus_data_out);
+
+    void FocusFittingOnY(float* data_in, int nx, int ny, float* data_out);
+
+protected:
+//    void Crop_Profile (int, int, int, int, int, float*, float**);
+//    float GetSharpness (int, int, float*);
+    virtual void Resample_Lambda (int, float, float**, float** );
+    void Resample_Lambda_generic (int, float, float**, float** );
+    void Resample_Lambda_dual_cam (int, float, float**, float** );
+
+    void Mean_Bscan (int, int, float*, float**);
+    void Subtract_Reference (int, int, float**, float*);
+
+    void LinInterp_Cache (int, float*, float*, float**, int**);
+    void LinInterp_Eval (int, int, float*, int*, float* ,  float**);
+    void CubicInterp_Eval (int, int, std::vector < Spline3 > & , float*,  float*);
+
+//    void FindMax (int, int, float*, float**);
+    void Fit_poly3 (int, int, int, float* , float**);
+    float determinant(float[4][4],int);
+    void cofactor(float[4][4],int,float[4][4]);
+    void transpose(float[4][4],float[4][4],int,float[4][4]);
+    void Convolution2D (int, int, int, float*, float**);
+//    void Diff_Profile (int, int, float*, float**);
+
+protected:
+
+signals:
+    void ReferenceReady();
+    void DataAvailable(const float* buffer, int nSize, int nFrame, qlonglong nScanId);
+    void DataReceived(const qint16* data, int nSize, int nFrame, qlonglong nScanId);
+    void Error(const QString& msg);
+    void DepthInfoAvailable(double z_movement, double depth);
+    void FocusDataAvailable(float* data, int nsize);
+    void SurfaceDataAvailable(float* data, int nsize, int nStart, int nEnd);
+    void PhaseDataAvailable(float* data, int nsize, int nFrame);
+    void FocusFittingProgress(int n);
+
+public slots:
+    void UpdateReference(float* Bscan_Orig);
+    void Process();
+    void SetDataInfo(const QVariantMap& info);
+//    void SetDispersionCoefficient(float val);
+    void SetMode(int nMode);
+    void ReceiveData(const qint16* data, int nSize, int nFrame, qlonglong nScanId);
+    void SetSpectralShaping(bool value, int nMethod)
+    {
+        m_bSpectralShaping = value;
+        m_nSpectralShapingMethod = nMethod;
+        UpdateSpectralShaping(Reference);
+    }
+    void SetUseLog(bool useLog)
+    {
+        m_bUseLog = useLog;
+    }
+    void UpdateSpectralShaping(float* bscan);
+
+protected slots:
+    void OnSourceDataReceived(const qint16* data, int nSize, int nFrame, qlonglong nScanId);
+
+private:
+    void Initialize();
+    void DeallocateAll();
+    void Reallocate();
+//    void EvaluateDispersionCoefficient();
+    void SubtractReference();
+    void PreCache();
+    void ProcessFrame();
+    void FillBuffer();
+    float FindMax1D (int N, float* Spectra);
+//    void SpectralShaping (int N, int M, float** Bscan_cal, float*
+//                          SpectralCorrection);
+    void SpectralShaping_complex (int N, int M,  fftwf_complex** Bscan_cal, float* SpectralCorrection);
+    void GenerateSpectralCorrection (int N, float* Reference_Cal, float*
+                                     Gaussian, float** SpectralCorrection);
+    void GenerateGaussian (int N, float** Gaussian);
+    void GenerateHanning (int N, float** Hanning);
+    void PerformDispersionCompensation (int N, int M, float* Bscan_cal, fftwf_complex* DispComp, fftwf_complex** Bscan_dispcomp);
+
+    void ReferenceFocusFitting();
+    void SurfaceFitting();
+
+    int     m_nSizeZ;
+    int     m_nSizeX;
+    int     m_nFrames;
+
+    int     m_nCropBegin;
+    int     m_nCropEnd;
+
+    float* Profile;
+    float* Bscan_Orig;
+
+    /* Never change */
+    float* Lambda_Old;
+    float* Lambda_New;
+    float* MeanBscan;
+    float* Reference;
+    float* XC;
+    float* SpectralCorrection;
+    int* Interval_0;
+
+    /* change with the number of Ascan M in a Bscan */
+    float* Bscan_New;
+    float* CropProfile;
+    fftwf_complex *out;
+    fftwf_complex* Bscan_dispcomp;
+    fftwf_complex* DispComp;
+    fftwf_plan plan, plan2;
+
+    float DispCoeff;
+
+    int     m_nMode;
+    bool    m_bReferenceReady;
+    bool    m_bPreCacheReady;
+    int     m_nThreads;
+    float*  m_outBuffer;
+    int     m_nFrame;
+    int     m_nQueneID;
+    bool    m_bBusy;
+
+    bool    m_bSpectralShaping;
+    bool    m_bUseLog;
+    int     m_nSpectralShapingMethod;
+    bool    m_bDualSource;
+    bool    m_bSecondCamera;
+    int     m_nSourceType;
+    bool    m_bOutputPhase;
+    int     m_nAScanRepeats;
+    bool    m_bOutputCombinedOnly;
+
+    float   z_pixel_size;
+    float   intended_depth;
+    float   error_depth;
+    float   threshold_surface_diff;
+    float   threshold_depth_step;
+    float*  Fit_Focus;
+    float*  Fit_Surface;
+    float*  PhaseData;
+    qlonglong     m_nScanId;
+
+    bool    m_bOutputComplex;
+    bool    m_bOutputFocus;
+};
+
+#endif // DataProcessor_H

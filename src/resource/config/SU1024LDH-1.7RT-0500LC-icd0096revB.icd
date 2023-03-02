@@ -1,0 +1,1124 @@
+CameraFile (6.72) {
+   Type (Digital)
+   Manufacturer (Goodrich)
+   Model (SU1024LDH-1.7RT-0500/LC)
+   CreationDate (20010102113000)
+   InterfaceInfo (1428) {
+      AcquisitionWindow (28, 0, 1024, 100)
+      BinaryThreshold (128, 255)
+      BitDepth (14)
+      BitsPerComponent (14)
+      NumComponents (1)
+      NumPhantomComponents (0)
+      SwapRGB (No)
+      FrameTimeout (100000)
+      LUT (Normal)
+      LUTTransform (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
+      MaxImageSize (1088, 5000)
+      ScanType (LineScan)
+      Scaling (1)
+      OnBoardClock (20.000000)
+      DetectPCLK (Yes)
+      HSyncBlanking (Yes)
+      NonContLineEnables (No)
+      FastRearm (Yes)
+      SwapColumns (No)
+      SynchronizeEnables (No)
+      DisableIORdy (No)
+      ConfigDelay (0)
+      DataFPGAControl (2)
+      Enables {
+         Mode (0x0)
+         HEnable (0)
+         VEnable (0x3)
+      }
+      Interlaced (No)
+      Serial {
+         Baud (56000)
+         SerialDisabled (No)
+         Databits (8)
+         Parity (N)
+         DTR (High)
+         RTS (High)
+         Stopbits (1)
+         TermChars (>)
+      }
+      SignalLevels {
+         PixelClock (RS422, High)
+         EnableA (RS422, High)
+         EnableB (RS422, High)
+         EnableC (RS422, High)
+         EnableD (RS422, High)
+         PGOutput (RS422)
+         MasterClock (RS422)
+         DataLines (RS422)
+         Trigger0 (TTL)
+         Trigger1 (TTL)
+         Trigger2 (TTL)
+         Trigger3 (TTL)
+      }
+      ControlLinesSource {
+         UseDefaultSource (Yes)
+         CCSourceLine0 (None, 0)
+         CCSourceLine1 (None, 1)
+         CCSourceLine2 (None, 2)
+         CCSourceLine3 (None, 3)
+      }
+      Bayer {
+         Pattern (None)
+         Algorithm (Bilinear)
+         RedGain (1.000000)
+         GreenGain (1.000000)
+         BlueGain (1.000000)
+      }
+      Tap (0) {
+         Position (Normal)
+         Start (Left, Top)
+      }
+   }
+   InterfaceInfo (1426) {
+      AcquisitionWindow (28, 0, 1024, 100)
+      BinaryThreshold (128, 255)
+      BitDepth (14)
+      NumComponents (1)
+      NumPhantomComponents (0)
+      FrameTimeout (100000)
+      LUT (Normal)
+      LUTTransform (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
+      MaxImageSize (1060, 5000)
+      ScanType (LineScan)
+      Scaling (1)
+      OnBoardClock (20.000000)
+      DetectPCLK (Yes)
+      NonContLineEnables (No)
+      SynchronizeEnables (No)
+      DataFPGAControl (2)
+      Enables {
+         Mode (0x0)
+         HEnable (0)
+         VEnable (0x3)
+      }
+      Interlaced (No)
+      Serial {
+         Baud (56000)
+         SerialDisabled (No)
+         Databits (8)
+         Parity (N)
+         Stopbits (1)
+         TermChars (>)
+      }
+      SignalLevels {
+         PixelClock (RS422, High)
+         EnableA (RS422, High)
+         EnableB (RS422, High)
+         EnableC (RS422, High)
+         EnableD (RS422, High)
+         PGOutput (RS422)
+         MasterClock (RS422)
+         DataLines (RS422)
+         Trigger0 (TTL)
+         Trigger1 (TTL)
+         Trigger2 (TTL)
+         Trigger3 (TTL)
+      }
+      Bayer {
+         Pattern (None)
+         Algorithm (Bilinear)
+         RedGain (1.000000)
+         GreenGain (1.000000)
+         BlueGain (1.000000)
+      }
+      Tap (0) {
+         Position (Normal)
+         Start (Left, Top)
+      }
+   }
+   InterfaceInfo (1429) {
+      AcquisitionWindow (28, 0, 1024, 100)
+      BinaryThreshold (128, 255)
+      BitDepth (14)
+      BitsPerComponent (14)
+      NumComponents (1)
+      NumPhantomComponents (0)
+      FrameTimeout (100000)
+      LUT (Normal)
+      LUTTransform (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
+      MaxImageSize (1060, 5000)
+      ScanType (LineScan)
+      Scaling (1)
+      DetectPCLK (Yes)
+      FastRearm (Yes)
+      SynchronizeEnables (No)
+      ConfigDelay (0)
+      Interlaced (No)
+      Serial {
+         Baud (56000)
+         SerialDisabled (No)
+         Databits (8)
+         Parity (N)
+         DTR (High)
+         RTS (High)
+         Stopbits (1)
+         TermChars (>)
+      }
+      SignalLevels {
+         PGOutput (RS422)
+      }
+      ControlLinesSource {
+         UseDefaultSource (Yes)
+         CCSourceLine0 (None, 0)
+         CCSourceLine1 (None, 1)
+         CCSourceLine2 (None, 2)
+         CCSourceLine3 (None, 3)
+      }
+      Bayer {
+         Pattern (None)
+         Algorithm (Bilinear)
+         RedGain (1.000000)
+         GreenGain (1.000000)
+         BlueGain (1.000000)
+      }
+      TestImageType (None)
+      TestImageFrameBlanking (100)
+      TestImageLineBlanking (100)
+      NumCameraTaps (1)
+      NumCameraXZones (1)
+      NumCameraTapsPerXZone (1)
+      NumCameraYZones (1)
+      NumCameraTapsPerYZone (1)
+      XZonePixelExtractor (Left)
+      YZonePixelExtractor (Top)
+      NeedYChip (No)
+      NeedZChip (No)
+      LVALHighTrue (Yes)
+      FVALHighTrue (Yes)
+      DVALHighTrue (Yes)
+      DVALMode (1)
+      AcquisitionBitstream (EP1S20_CL_TCxTx_Base.dat)
+      Tap (0) {
+         Position (Normal)
+         Start (Left, Top)
+      }
+   }
+   InterfaceInfo (1430) {
+      AcquisitionWindow (28, 0, 1024, 100)
+      BinaryThreshold (128, 255)
+      BitDepth (14)
+      NumComponents (1)
+      NumPhantomComponents (0)
+      FrameTimeout (100000)
+      LUT (Normal)
+      LUTTransform (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
+      MaxImageSize (1060, 5000)
+      ScanType (LineScan)
+      Scaling (1)
+      DetectPCLK (Yes)
+      FastRearm (Yes)
+      SynchronizeEnables (No)
+      Interlaced (No)
+      Serial {
+         Baud (56000)
+         SerialDisabled (No)
+         Databits (8)
+         Parity (N)
+         Stopbits (1)
+         TermChars (>)
+      }
+      SignalLevels {
+         PGOutput (RS422)
+      }
+      Bayer {
+         Pattern (None)
+         Algorithm (Bilinear)
+         RedGain (1.000000)
+         GreenGain (1.000000)
+         BlueGain (1.000000)
+      }
+      TestImageType (None)
+      NumCameraTaps (1)
+      NumCameraXZones (1)
+      NumCameraTapsPerXZone (1)
+      NumCameraYZones (1)
+      NumCameraTapsPerYZone (1)
+      XZonePixelExtractor (Left)
+      YZonePixelExtractor (Top)
+      NeedYChip (No)
+      NeedZChip (No)
+      LVALHighTrue (Yes)
+      FVALHighTrue (Yes)
+      DVALHighTrue (Yes)
+      DVALMode (1)
+      AcquisitionBitstream (CL_TCxTx_Base-Class01.dat)
+      Tap (0) {
+         Position (Normal)
+         Start (Left, Top)
+      }
+   }
+   InterfaceInfo (1427) {
+      AcquisitionWindow (28, 0, 1024, 2000)
+      BinaryThreshold (128, 255)
+      BitDepth (14)
+      BitsPerComponent (14)
+      NumComponents (1)
+      NumPhantomComponents (0)
+      Unsigned16BitImage (No)
+      FrameTimeout (1000)
+      LUT (Normal)
+      LUTTransform (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
+      MaxImageSize (1060, 5000)
+      ScanType (LineScan)
+      Scaling (1)
+      DetectPCLK (Yes)
+      FastRearm (Yes)
+      SynchronizeEnables (No)
+      ConfigDelay (0)
+      Interlaced (No)
+      Serial {
+         Baud (56000)
+         SerialDisabled (No)
+         Databits (8)
+         Parity (N)
+         DTR (High)
+         RTS (High)
+         Stopbits (1)
+         TermChars (>)
+      }
+      SignalLevels {
+         PGOutput (RS422)
+         Trigger0 (TTL)
+         Trigger1 (TTL)
+         Trigger2 (TTL)
+         Trigger3 (TTL)
+      }
+      ControlLinesSource {
+         UseDefaultSource (Yes)
+         CCSourceLine0 (None, 0)
+         CCSourceLine1 (None, 1)
+         CCSourceLine2 (None, 2)
+         CCSourceLine3 (None, 3)
+      }
+      Bayer {
+         Pattern (None)
+         Algorithm (Bilinear)
+         RedGain (1.000000)
+         GreenGain (1.000000)
+         BlueGain (1.000000)
+      }
+      TestImageType (None)
+      TestImageFrameBlanking (100)
+      TestImageLineBlanking (100)
+      NumCameraTaps (1)
+      NumCameraXZones (1)
+      NumCameraTapsPerXZone (1)
+      NumCameraYZones (1)
+      NumCameraTapsPerYZone (1)
+      TimeSlots (1)
+      InterleaveYZones (No)
+      XZonePixelExtractor (Left)
+      YZonePixelExtractor (Top)
+      NeedYChip (No)
+      NeedZChip (No)
+      LVALHighTrue (Yes)
+      FVALHighTrue (Yes)
+      DVALHighTrue (Yes)
+      DVALMode (1)
+      AcquisitionBitstream (CL_TCxTx_Base-Class02.dat)
+      Tap (0) {
+         Position (Normal)
+         Start (Left, Top)
+      }
+   }
+   InterfaceInfo (1433) {
+      AcquisitionWindow (28, 0, 1024, 100)
+      BinaryThreshold (128, 255)
+      BitDepth (14)
+      BitsPerComponent (14)
+      NumComponents (1)
+      NumPhantomComponents (0)
+      FrameTimeout (100000)
+      LUT (Normal)
+      LUTTransform (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
+      MaxImageSize (1060, 5000)
+      ScanType (LineScan)
+      Scaling (1)
+      DetectPCLK (Yes)
+      FastRearm (Yes)
+      SynchronizeEnables (No)
+      ConfigDelay (0)
+      Interlaced (No)
+      Serial {
+         Baud (56000)
+         SerialDisabled (No)
+         Databits (8)
+         Parity (N)
+         DTR (High)
+         RTS (High)
+         Stopbits (1)
+         TermChars (>)
+      }
+      SignalLevels {
+         PGOutput (RS422)
+      }
+      ControlLinesSource {
+         UseDefaultSource (Yes)
+         CCSourceLine0 (None, 0)
+         CCSourceLine1 (None, 1)
+         CCSourceLine2 (None, 2)
+         CCSourceLine3 (None, 3)
+      }
+      Bayer {
+         Pattern (None)
+         Algorithm (Bilinear)
+         RedGain (1.000000)
+         GreenGain (1.000000)
+         BlueGain (1.000000)
+      }
+      TestImageType (None)
+      TestImageFrameBlanking (100)
+      TestImageLineBlanking (100)
+      NumCameraTaps (1)
+      NumCameraXZones (1)
+      NumCameraTapsPerXZone (1)
+      NumCameraYZones (1)
+      NumCameraTapsPerYZone (1)
+      BitMapping (Standard)
+      XZonePixelExtractor (Left)
+      YZonePixelExtractor (Top)
+      NeedYChip (No)
+      NeedZChip (No)
+      LVALHighTrue (Yes)
+      FVALHighTrue (Yes)
+      DVALHighTrue (Yes)
+      DVALMode (1)
+      AcquisitionBitstream (Class07.dat)
+      Tap (0) {
+         Position (Normal)
+         Start (Left, Top)
+      }
+   }
+   InterfaceInfo (1435) {
+      AcquisitionWindow (28, 0, 1024, 100)
+      BinaryThreshold (128, 255)
+      BitDepth (14)
+      BitsPerComponent (14)
+      NumComponents (1)
+      NumPhantomComponents (0)
+      FrameTimeout (100000)
+      LUT (Normal)
+      LUTTransform (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
+      MaxImageSize (1060, 5000)
+      ScanType (LineScan)
+      Scaling (1)
+      DetectPCLK (Yes)
+      FastRearm (Yes)
+      SynchronizeEnables (No)
+      ConfigDelay (0)
+      Interlaced (No)
+      Serial {
+         Baud (56000)
+         SerialDisabled (No)
+         Databits (8)
+         Parity (N)
+         DTR (High)
+         RTS (High)
+         Stopbits (1)
+         TermChars (>)
+      }
+      SignalLevels {
+         PGOutput (RS422)
+      }
+      ControlLinesSource {
+         UseDefaultSource (Yes)
+         CCSourceLine0 (None, 0)
+         CCSourceLine1 (None, 1)
+         CCSourceLine2 (None, 2)
+         CCSourceLine3 (None, 3)
+      }
+      Bayer {
+         Pattern (None)
+         Algorithm (Bilinear)
+         RedGain (1.000000)
+         GreenGain (1.000000)
+         BlueGain (1.000000)
+      }
+      TestImageType (None)
+      TestImageFrameBlanking (100)
+      TestImageLineBlanking (100)
+      NumCameraTaps (1)
+      NumCameraXZones (1)
+      NumCameraTapsPerXZone (1)
+      NumCameraYZones (1)
+      NumCameraTapsPerYZone (1)
+      BitMapping (Standard)
+      XZonePixelExtractor (Left)
+      YZonePixelExtractor (Top)
+      NeedYChip (No)
+      NeedZChip (No)
+      LVALHighTrue (Yes)
+      FVALHighTrue (Yes)
+      DVALHighTrue (Yes)
+      DVALMode (1)
+      AcquisitionBitstream (Class08.dat)
+      Tap (0) {
+         Position (Normal)
+         Start (Left, Top)
+      }
+   }
+   InterfaceInfo (1436) {
+      AcquisitionWindow (28, 0, 1024, 100)
+      BinaryThreshold (128, 255)
+      BitDepth (14)
+      NumComponents (1)
+      NumPhantomComponents (0)
+      FrameTimeout (100000)
+      LUT (Normal)
+      LUTTransform (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
+      MaxImageSize (1060, 5000)
+      ScanType (LineScan)
+      Scaling (1)
+      DetectPCLK (Yes)
+      FastRearm (Yes)
+      SynchronizeEnables (No)
+      Interlaced (No)
+      Serial {
+         Baud (56000)
+         SerialDisabled (No)
+         Databits (8)
+         Parity (N)
+         Stopbits (1)
+         TermChars (>)
+      }
+      SignalLevels {
+         PGOutput (RS422)
+      }
+      Bayer {
+         Pattern (None)
+         Algorithm (Bilinear)
+         RedGain (1.000000)
+         GreenGain (1.000000)
+         BlueGain (1.000000)
+      }
+      TestImageType (None)
+      NumCameraTaps (1)
+      NumCameraXZones (1)
+      NumCameraTapsPerXZone (1)
+      NumCameraYZones (1)
+      NumCameraTapsPerYZone (1)
+      XZonePixelExtractor (Left)
+      YZonePixelExtractor (Top)
+      NeedYChip (No)
+      NeedZChip (No)
+      LVALHighTrue (Yes)
+      FVALHighTrue (Yes)
+      DVALHighTrue (Yes)
+      DVALMode (1)
+      AcquisitionBitstream (Class09.dat)
+      Tap (0) {
+         Position (Normal)
+         Start (Left, Top)
+      }
+   }
+   Pattern {
+      Action (PG) {
+         Line (0) {
+            Start (High)
+            (CC1 Trigger Period) - (CC1 Trigger Width) * 50, (CC1 Trigger Width) * 50
+         }
+         Clock (0x78)
+         RepeatSource (Fixed, 20)
+      }
+   }
+   Attribute (Operational Setting) {
+      Value (List) {
+         Name (OPR 0) {
+            Action (Serial) {
+               Command (OPR 0\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 1) {
+            Action (Serial) {
+               Command (OPR 1\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 2) {
+            Action (Serial) {
+               Command (OPR 2\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 3) {
+            Action (Serial) {
+               Command (OPR 3\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 4) {
+            Action (Serial) {
+               Command (OPR 4\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 5) {
+            Action (Serial) {
+               Command (OPR 5\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 6) {
+            Action (Serial) {
+               Command (OPR 6\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 7) {
+            Action (Serial) {
+               Command (OPR 7\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 8) {
+            Action (Serial) {
+               Command (OPR 8\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 9) {
+            Action (Serial) {
+               Command (OPR 9\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 10) {
+            Action (Serial) {
+               Command (OPR 10\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 11) {
+            Action (Serial) {
+               Command (OPR 11\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 12) {
+            Action (Serial) {
+               Command (OPR 12\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 13) {
+            Action (Serial) {
+               Command (OPR 13\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 14) {
+            Action (Serial) {
+               Command (OPR 14\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 15) {
+            Action (Serial) {
+               Command (OPR 15\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 16) {
+            Action (Serial) {
+               Command (OPR 16\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 17) {
+            Action (Serial) {
+               Command (OPR 17\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 18) {
+            Action (Serial) {
+               Command (OPR 18\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 19) {
+            Action (Serial) {
+               Command (OPR 19\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 20) {
+            Action (Serial) {
+               Command (OPR 20\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 21) {
+            Action (Serial) {
+               Command (OPR 21\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 22) {
+            Action (Serial) {
+               Command (OPR 22\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 23) {
+            Action (Serial) {
+               Command (OPR 23\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 24) {
+            Action (Serial) {
+               Command (OPR 24\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 25) {
+            Action (Serial) {
+               Command (OPR 25\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 26) {
+            Action (Serial) {
+               Command (OPR 26\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 27) {
+            Action (Serial) {
+               Command (OPR 27\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 28) {
+            Action (Serial) {
+               Command (OPR 28\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 29) {
+            Action (Serial) {
+               Command (OPR 29\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 30) {
+            Action (Serial) {
+               Command (OPR 30\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 31) {
+            Action (Serial) {
+               Command (OPR 31\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 32) {
+            Action (Serial) {
+               Command (OPR 32\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 33) {
+            Action (Serial) {
+               Command (OPR 33\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 34) {
+            Action (Serial) {
+               Command (OPR 34\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 35) {
+            Action (Serial) {
+               Command (OPR 35\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 36) {
+            Action (Serial) {
+               Command (OPR 36\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 37) {
+            Action (Serial) {
+               Command (OPR 37\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 38) {
+            Action (Serial) {
+               Command (OPR 38\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 39) {
+            Action (Serial) {
+               Command (OPR 39\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (OPR 40) {
+            Action (Serial) {
+               Command (OPR 40\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Default (OPR 40)
+         Current (OPR 17)
+      }
+   }
+   Attribute (Offset) {
+      Value (List) {
+         Name (OFF) {
+            Action (Serial) {
+               Command (CORR:OFFSET OFF\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (ON) {
+            Action (Serial) {
+               Command (CORR:OFFSET ON\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Default (OFF)
+         Current (OFF)
+      }
+   }
+   Attribute (Uniformity) {
+      Value (List) {
+         Name (OFF) {
+            Action (Serial) {
+               Command (CORR:GAIN OFF\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (ON) {
+            Action (Serial) {
+               Command (CORR:GAIN ON\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Default (ON)
+         Current (OFF)
+      }
+   }
+   Attribute (Pixel Replace) {
+      Value (List) {
+         Name (OFF) {
+            Action (Serial) {
+               Command (CORR:PIXEL OFF\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (ON) {
+            Action (Serial) {
+               Command (CORR:PIXEL ON\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Default (ON)
+         Current (OFF)
+      }
+   }
+   Attribute (Digital Gain) {
+      Value (Integer) {
+         Min (1)
+         Max (256)
+         Increment (1)
+         Display {
+            Multiplier (0.031250)
+            Offset (0.000000)
+            Precision (2)
+            Units ()
+         }
+         Default (64)
+         Current (32)
+         Action (Serial) {
+            Command (GAIN:DIGITAL:MULT %d\r)
+            Response ()
+            Timeout (4000)
+            Delay (10)
+         }
+      }
+   }
+   Attribute (Trigger Mode) {
+      Value (List) {
+         Name (Internal) {
+            Action (Serial) {
+               Command (TRIG:MODE 0\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (Mode 1 Trig) {
+            Action (Serial) {
+               Command (TRIG:MODE 1\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (Mode 2 Trig) {
+            Action (Serial) {
+               Command (TRIG:MODE 2\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (Mode 3 Trig) {
+            Action (Serial) {
+               Command (TRIG:MODE 3\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Default (Internal)
+         Current (Mode 1 Trig)
+      }
+   }
+   Attribute (Trigger Source) {
+      Value (List) {
+         Name (None) {
+            Action (Serial) {
+               Command (TRIG:SOURCE 0\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (BNC) {
+            Action (Serial) {
+               Command (TRIG:SOURCE 1\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (CC1) {
+            Action (Serial) {
+               Command (TRIG:SOURCE 2\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (BNC or CC1) {
+            Action (Serial) {
+               Command (TRIG:SOURCE 3\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Default (BNC)
+         Current (BNC)
+      }
+   }
+   Attribute (Trigger Polarity) {
+      Value (List) {
+         Name (BNC High) {
+            Action (Serial) {
+               Command (TRIG:POL 2\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (BNC Low) {
+            Action (Serial) {
+               Command (TRIG:POL 3\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Default (BNC High)
+         Current (BNC High)
+      }
+   }
+   Attribute (CC1 Trigger Width) {
+      Value (Integer) {
+         Min (3)
+         Max (1000000)
+         Increment (1)
+         Display {
+            Multiplier (1.000000)
+            Offset (0.000000)
+            Precision (0)
+            Units (uS)
+         }
+         Default (60)
+         Current (60)
+      }
+   }
+   Attribute (CC1 Trigger Period) {
+      Value (Integer) {
+         Min (22)
+         Max (1000000)
+         Increment (1)
+         Display {
+            Multiplier (1.000000)
+            Offset (0.000000)
+            Precision (0)
+            Units (uS)
+         }
+         Default (150)
+         Current (150)
+      }
+   }
+   Attribute (Test Pat Enable) {
+      Value (List) {
+         Name (OFF) {
+            Action (Serial) {
+               Command (TESTPAT OFF\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (ON) {
+            Action (Serial) {
+               Command (TESTPAT ON\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Default (OFF)
+         Current (OFF)
+      }
+   }
+   Attribute (Line Stamp Enable) {
+      Value (List) {
+         Name (OFF) {
+            Action (Serial) {
+               Command (FRAME:STAMP OFF\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Name (ON) {
+            Action (Serial) {
+               Command (FRAME:STAMP ON\r)
+               Response ()
+               Timeout (4000)
+               Delay (10)
+            }
+         }
+         Default (OFF)
+         Current (OFF)
+      }
+   }
+}
