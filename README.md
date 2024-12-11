@@ -1,4 +1,5 @@
 # OCTAcquisition
+This code is used alongside [Stages Software](https://github.com/CarolineMagnain/OCTStages) for movement of the sample. 
 >This is the code currently in the PSTract instrument to aquire and process complex data.
 
 #### _Requirements_
