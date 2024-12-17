@@ -8,3 +8,50 @@ Experimental images can then be post processed using [Analysis Software](https:/
 - The code uses **#includes** for QT-specific libraries, so it must be compiled within QT-Creator.
 - <a href="https://fftw.org/">_FFTW_</a> libraries
 - <a href="https://niftilib.sourceforge.net/c_api_html/files.html">Niftiio</a> libraries 
+
+
+# Setting up a Git Repo and Cloning a Repository
+
+## Generating a new SSH key if needed. 
+Open a Terminal and Paste the text below, replacing the email used in the example with your GitHub email address.
+*     ssh-keygen -t ed25519 -C "your_email@example.com"
+When you're prompted to "Enter a file in which to save the key", you can press Enter to accept the default file location. Please note that if you created SSH keys previously, ssh-keygen may ask you to rewrite another key, in which case we recommend creating a custom-named SSH key. To do so, type the default file location and replace id_ALGORITHM with your custom key name and YOU with the Computer User Account Name.
+*     /c/Users/YOU/.ssh/id_ALGORITHM
+At the prompt, type a secure passphrase. 
+
+## Adding your SSH key to the ssh-agent
+In a new admin elevated PowerShell window, ensure the ssh-agent is running, and Start the ssh-agent in the background
+*     Get-Service -Name ssh-agent | Set-Service -StartupType Manual
+*     Start-Service ssh-agent
+
+In a terminal window without elevated permissions, add your SSH private key to the ssh-agent. If you created your key with a different name, or if you are adding an existing key that has a different name, replace id_ed25519 in the command with the name of your private key file and YOU with the Computer User Account Name.
+*     ssh-add c:/Users/YOU/.ssh/id_ed25519
+
+## Adding a new SSH key to your account on GitHub.
+Copy the SSH public key to your clipboard.
+If your SSH public key file has a different name than the example code, modify the filename to match your current setup. When copying your key, don't add any newlines or whitespace.
+ *     cat ~/.ssh/id_ed25519.pub | clip
+In the upper-right corner of any page on GitHub, click your profile photo, then click Settings.
+
+In the "Access" section of the sidebar, click SSH and GPG keys.
+
+Click New SSH key or Add SSH key.
+
+In the "Title" field, add a descriptive label for the new key. For example, if you're using a personal laptop, you might call this key "Personal laptop".
+
+Select the type of key, either authentication or signing. For more information about commit signing, see About commit signature verification.
+
+In the "Key" field, paste your public key.
+
+Click Add SSH key.
+
+If prompted, confirm access to your account on GitHub. For more information, see "Sudo mode."
+
+# Cloning a Repository 
+Open a Terminal Window
+
+Change the current working directory to the location where you want the cloned directory.
+
+Type git clone, and then paste the line below to clone the OCTAcquisiton repository.
+*     git clone https://github.com/CarolineMagnain/OCTAcquisition.git
+Press Enter to create your local clone.
