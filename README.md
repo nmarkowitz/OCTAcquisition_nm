@@ -55,3 +55,27 @@ Change the current working directory to the location where you want the cloned d
 Type git clone, and then paste the line below to clone the OCTAcquisiton repository.
 *     git clone https://github.com/CarolineMagnain/OCTAcquisition.git
 Press Enter to create your local clone.
+
+
+# Steps to set Executable to run 
+Locate the "windeployqt" directory:
+This is typically found in the "bin" folder within your Qt installation directory (e.g., "C:\Qt\5.15.2\msvc2015_64\bin"). 
+
+Access environment variables:
+
+Open the Start menu and search for "environment variables". 
+
+Select "Edit the system environment variables". 
+
+Edit the "Path" variable:
+
+In the "System variables" section, find "Path" and click "Edit". 
+
+Click "New" and paste the full path to your Qt "bin" directory. 
+
+CD to the directory of the exe file in a terminal window
+*     cd E:\src\OCTAcquisition\src\build\Desktop_Qt_5_15_2_MSVC2015_64bit-Debug\debug
+Run the following command to copy over files for the exe file
+*     windeployqt .\OCT.exe
+
+The executable should now be able to run. A shortcut can also be added to the desktop for easy access. 
