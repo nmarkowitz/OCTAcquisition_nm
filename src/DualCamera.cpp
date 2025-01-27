@@ -15,6 +15,10 @@
 // number of buffers used in the ring
 #define NUM_RING_BUFFERS 512
 
+//define if DAQ is installed
+#define DAQ_INSTALLED     1
+#define EXTERNAL_TRIGGER  1
+
 #ifndef PI
 #define PI	3.1415926535
 #endif
@@ -444,6 +448,7 @@ void DualCamera::DoStartUp()
             data2[k] = 0.0;
     }
 
+#if DAQ_INSTALLED == 1
     /*********************************************/
     // DAQmx Configure Tasks Code
     /*********************************************/
@@ -530,6 +535,7 @@ void DualCamera::DoStartUp()
     DAQmxErrChk(DAQmxRegisterDoneEvent(gMasterAOtaskHandle, 0, DoneCallback2, NULL));
     DAQmxErrChk(DAQmxRegisterDoneEvent(gSlaveChtaskHandle, 0, DoneCallback2, NULL));
     //    DAQmxErrChk(DAQmxRegisterDoneEvent(gSlaveChtaskHandle2, 0, DoneCallback2, NULL));
+#endif
 
     /*********************************************/
     // Initialization of camera-1
@@ -635,8 +641,9 @@ void DualCamera::DoStartUp()
         // #else
         //        errChk(imgSessionLineTrigSource2(Sid0, IMG_SIGNAL_RTSI, 0, IMG_TRIG_POLAR_ACTIVEH, 0));
         // #endif
+#if EXTERNAL_TRIGGER == 1
         errChk(imgSessionLineTrigSource2(Sid0, IMG_SIGNAL_EXTERNAL, 0, IMG_TRIG_POLAR_ACTIVEH, 0));
-
+#endif
         //errChk(imgSessionTriggerConfigure2(Sid0, IMG_SIGNAL_RTSI, 0, IMG_TRIG_POLAR_ACTIVEH, 500, IMG_TRIG_ACTION_CAPTURE));
         /*  IMG_TRIG_ACTION_NONE Clears the trigger.
         IMG_TRIG_ACTION_CAPTURE Starts acquiring.
@@ -742,7 +749,9 @@ void DualCamera::DoStartUp()
         // #else
         //        errChk(imgSessionLineTrigSource2(Sid1, IMG_SIGNAL_RTSI, 0, IMG_TRIG_POLAR_ACTIVEH, 0));
         // #endif
+#if EXTERNAL_TRIGGER == 1
         errChk(imgSessionLineTrigSource2(Sid1, IMG_SIGNAL_EXTERNAL, 0, IMG_TRIG_POLAR_ACTIVEH, 0));
+#endif
         //    }
 
         //errChk(imgSessionTriggerConfigure2(Sid1, IMG_SIGNAL_RTSI, 0, IMG_TRIG_POLAR_ACTIVEH, 500, IMG_TRIG_ACTION_CAPTURE));
@@ -769,6 +778,7 @@ Error:
         QString msg = "Error occured while starting up. ";
         DisposeCameraBuffer();
 
+#if DAQ_INSTALLED == 1
         if (DAQmxFailed(error))
         {
             DAQmxGetExtendedErrorInfo(errBuff, 2048);
@@ -793,8 +803,11 @@ Error:
             //                gSlaveChtaskHandle2 = 0;
             //            }
         }
+
+
         m_bToStop = true;
         emit Error(msg);
+#endif
     }
 }
 
@@ -829,7 +842,7 @@ void DualCamera::DoRun()
     if (m_bActiveSource[0])
         errChk(imgSessionAcquire(Sid0, TRUE, NULL));
     //    imgSessionStartAcquisition(Sid0);
-
+#if DAQ_INSTALLED == 1
     /*********************************************/
     // DAQmx Start Code
     /*********************************************/
@@ -839,6 +852,7 @@ void DualCamera::DoRun()
     //    DAQmxErrChk(DAQmxStartTask(gSlaveChtaskHandle2));
     //#endif
     DAQmxErrChk(DAQmxStartTask(gMasterAOtaskHandle)); /* trigger task must be started last */
+#endif
 
     int nDataSizeInBytes = m_nZSize*A_line*sizeof(Int16);
     int nDataExtraInBytes = m_nZSize*m_nALineExtra*sizeof(Int16);
@@ -960,6 +974,7 @@ Error:
         if (m_bActiveSource[1])
             imgSessionStopAcquisition(Sid1);
 
+#if DAQ_INSTALLED == 1
         if (DAQmxFailed(error))
         {
             DAQmxGetExtendedErrorInfo(errBuff, 2048);
@@ -984,6 +999,8 @@ Error:
             //                gSlaveChtaskHandle2 = 0;
             //            }
         }
+#endif
+
         emit Error(msg);
     }
 }
@@ -1027,17 +1044,20 @@ void DualCamera::DoStop()
         imgSessionStopAcquisition(Sid1);
     }
 
+#if DAQ_INSTALLED == 1
     DAQmxStopTask(gSlaveChtaskHandle);
     //#ifndef TELESTO2
     //    DAQmxStopTask(gSlaveChtaskHandle2);
     //#endif
     DAQmxStopTask(gMasterAOtaskHandle);
+#endif
 
     //if (cn == 10)
     //{
     if (!m_bRecording)
         DisposeCameraBuffer();
 
+#if DAQ_INSTALLED == 1
     DAQmxClearTask(gMasterAOtaskHandle);
     gMasterAOtaskHandle = 0;
     /* takes a little time */
@@ -1046,6 +1066,7 @@ void DualCamera::DoStop()
     //   DAQmxClearTask(gSlaveChtaskHandle2);
     //  gSlaveChtaskHandle2 = 0;
     //}
+#endif
 }
 
 void DualCamera::DisposeCameraBuffer()
@@ -1110,8 +1131,10 @@ int32 CVICALLBACK DoneCallback2(TaskHandle taskHandle, int32 status, void *callb
     int32   error = 0;
     char    errBuff[2048] = { '\0' };
 
+#if DAQ_INSTALLED == 1
     // Check to see if an error stopped the task.
     DAQmxErrChk(status);
+
 
 Error:
     if (DAQmxFailed(error)) {
@@ -1134,6 +1157,8 @@ Error:
         //        }
         printf("DAQmx Error: %s\n", errBuff);
     }
+#endif
+
     return 0;
 }
 
@@ -1144,6 +1169,7 @@ static int32 GetTerminalNameWithDevPrefix(TaskHandle taskHandle, const char term
     char	device[256];
     int32	productCategory;
     uInt32	numDevices, i = 1;
+
 
     DAQmxErrChk(DAQmxGetTaskNumDevices(taskHandle, &numDevices));
     while (i <= numDevices) {
