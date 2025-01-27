@@ -26,6 +26,7 @@ signals:
     void DisplayDataReady(const float* buffer, int nsize, int frame_number);
     void OneDDataReady(const qint16* rawdata, const float* data, int nSize, int frame_number);
     void SourceDataBufferReady(const qint16* ptr, int nsize, int frame_number, qlonglong scanId);
+    void MaxFrameReached();
 
 public slots:
     void OnSourceDataAvailable(const qint16* ptr, int nsize, int frame_number, qlonglong scanId);
@@ -55,6 +56,7 @@ private:
     bool  m_bStopped;
     bool  m_bRawSavingMode;
     bool  m_bDualSource;
+    int   m_nMaxFrame;
 
     QMutex m_mutex;
 };

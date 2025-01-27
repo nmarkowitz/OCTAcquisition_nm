@@ -13,6 +13,18 @@
 			"volt_y": 1377.2,
 			"dispersion_compensation": "DispersionCompensation_Telesto2_OCT_LSM03_TDE400_22.txt"
 		},
+                {
+                        "name": "LSM03_mineraloil_PD0_11",
+                        "volt_x": 1284.5,
+                        "volt_y": 1377.2,
+                        "dispersion_compensation": "LSM03_mineraloil_PD0_11.txt"
+                },
+                {
+                        "name": "LSM03_mineraloil_PD0_12",
+                        "volt_x": 1284.5,
+                        "volt_y": 1377.2,
+                        "dispersion_compensation": "LSM03_mineraloil_PD0_12.txt"
+                },
 		{
 			"name": "PSThorlabs_LSM03_spacer_air",
 			"volt_x": 1284.5,

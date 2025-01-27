@@ -13,7 +13,7 @@ QVariantMap Global::mSettingsRecording = QVariantMap();
 QVariantMap Global::mSettingsProcessing = QVariantMap();
 QVariantMap Global::mSettingsFocusDepth = QVariantMap();
 QVariantList Global::mObjectives = QVariantList();
-QString Global::mConfigPath = "e:\\src\\OCT\\src\\resource\\config\\";
+QString Global::mConfigPath = "e:\\src\\OCTAcquisition\\src\\resource\\config\\";
 
 Global::Global() : QObject()
 {
@@ -62,21 +62,24 @@ void Global::Initialize()
         mSettingsGeneral["FocusLayerOffset"] = 25;
     }
 
+
     mSettingsScanPattern = s.value("Settings/ScanPattern").toMap();
+    mSettingsScanPattern["AutoStop3D"] = true;
     if (mSettingsScanPattern.isEmpty())
     {
         mSettingsScanPattern["SizeX"] = 512;
         mSettingsScanPattern["SizeY"] = 512;
         mSettingsScanPattern["SizeZ"] = 1024;
+        mSettingsScanPattern["SizeX2"] = 512;
         mSettingsScanPattern["FovX"] = 1;
         mSettingsScanPattern["FovY"] = 1;
         mSettingsScanPattern["FovZ"] = 3.65;
+        mSettingsScanPattern["FovX2"] = 1;
 
-        mSettingsScanPattern["PixelSizeX"] =
+        mSettingsScanPattern["PixelSizeX"] = 1.0*1000/512;
+        mSettingsScanPattern["PixelSizeX2"] = 1.0*1000/512;
         mSettingsScanPattern["PixelSizeY"] = 1.0*1000/512;
         mSettingsScanPattern["PixelSizeZ"] = 3.65*1000/1024;
-
-        mSettingsScanPattern["AutoStop3D"] = true;
     }
     mSettingsAveraging = s.value("Settings/Averaging").toMap();
     if (mSettingsAveraging.isEmpty())

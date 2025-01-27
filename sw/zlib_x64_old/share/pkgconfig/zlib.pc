@@ -1,0 +1,13 @@
+prefix=e:/sw/zlib_x64
+exec_prefix=e:/sw/zlib_x64
+libdir=e:/sw/zlib_x64/lib
+sharedlibdir=e:/sw/zlib_x64/lib
+includedir=e:/sw/zlib_x64/include
+
+Name: zlib
+Description: zlib compression library
+Version: 1.2.8
+
+Requires:
+Libs: -L${libdir} -L${sharedlibdir} -lz
+Cflags: -I${includedir}

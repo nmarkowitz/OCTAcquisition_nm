@@ -111,7 +111,7 @@ void DataProcessors::OnProcessedDataAvailable(const float *buffer, int nSize, in
         QMutexLocker ml(&m_mutex);
         if (!m_idleProcessors.contains(p))
             m_idleProcessors << p;
-    //    qDebug() << m_idleProcessors.count();
+    //    qDebug() << "idle count" << m_idleProcessors.count();
     }
 }
 

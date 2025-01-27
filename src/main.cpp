@@ -6,6 +6,8 @@
 int main(int argc, char *argv[])
 {
     MainApp a(argc, argv);
+    a.setOrganizationName("Massachusetts General Hospital");
+    a.setOrganizationDomain("martinos.org");
     if (a.isRunning())
     {
         return !a.sendMessage("Wake up!");

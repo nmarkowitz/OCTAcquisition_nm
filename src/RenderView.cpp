@@ -277,6 +277,20 @@ void RenderView::OnSurfaceFocusDataAvailable(float *data, int nsize, int nStart,
                 ptr[(dim[1]-1-n)*dim[0]+i] = val;
         }
     }
+    if (Global::mSettingsGeneral["SaveCroppedVolumeFixed"].toBool() && !property("IsRecording").toBool())
+    {
+        int nOffset =  Global::mSettingsGeneral["FixedOffset"].toInt();
+        int nDepth = Global::mSettingsGeneral["FixedDepth"].toInt();
+        for (int j = 0; j < dim[1]; j++)
+        {
+            if (j == nOffset-1 || j == nOffset+nDepth-1)
+            {
+                for (int i = 0; i < dim[0]; i++)
+                   ptr[(dim[1]-1-j)*dim[0]+i] = 1;
+            }
+        }
+    }
+
     m_imageData2DOverlay->Modified();
     m_imageActor2DOverlay->VisibilityOn();
     update();
@@ -310,6 +324,21 @@ void RenderView::OnSurfaceFindingDataAvailable(const float *data, int nsize, int
 
         //    qDebug() << data[i];
     }
+
+    if (Global::mSettingsGeneral["SaveCroppedVolumeFixed"].toBool() && !property("IsRecording").toBool())
+    {
+        int nOffset =  Global::mSettingsGeneral["FixedOffset"].toInt();
+        int nDepth = Global::mSettingsGeneral["FixedDepth"].toInt();
+        for (int j = 0; j < dim[1]; j++)
+        {
+            if (j == nOffset-1 || j == nOffset+nDepth-1)
+            {
+                for (int i = 0; i < dim[0]; i++)
+                   ptr[(dim[1]-1-j)*dim[0]+i] = 1;
+            }
+        }
+    }
+
     m_imageData2DOverlay->Modified();
     m_imageActor2DOverlay->VisibilityOn();
     update();

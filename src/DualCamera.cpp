@@ -89,6 +89,13 @@ DualCamera::DualCamera(QObject *parent) :
     m_dZFov = 2.2;
     m_nALineExtra = 50;
     m_nBLineExtra = 50;
+
+    m_prevOpt.aline_total = 0;
+    m_prevOpt.bline_total = 0;
+    m_prevOpt.x_size = 0;
+    m_prevOpt.z_size = 0;
+    m_prevOpt.active_source0 = false;
+    m_prevOpt.active_source1 = false;
 }
 
 DualCamera::~DualCamera()
@@ -153,8 +160,8 @@ bool DualCamera::SetScanInfo(const QVariantMap &info)
     double scale_y = map["volt_y"].toDouble();
     double volt_x = fov_x*1000/scale_x/2;
     double volt_y =  fov_y*1000/scale_y/2;
-    // double volt_x = 0.5 ;
-    // double volt_y = 0.5 ;
+    //double volt_x = 1.25 ;
+    //double volt_y = 1.25 ;
     double offset_x = info["OffsetX"].toDouble()*1000/scale_x/2;
     double offset_y = info["OffsetY"].toDouble()*1000/scale_y/2;
 
@@ -231,12 +238,21 @@ void DualCamera::ReallocateBuffers()
 
 void DualCamera::DoStartUp()
 {
-//    QElapsedTimer et;
- //   et.start();
-//    ReallocateBuffers();
- //   qDebug() << et.elapsed();
+    QElapsedTimer et;
+    et.start();
+    if (m_prevOpt.x_size != m_nXSize || m_prevOpt.z_size != m_nZSize ||
+        m_prevOpt.aline_total != A_line_total || m_prevOpt.bline_total != B_line_total ||
+        m_prevOpt.active_source0 != m_bActiveSource[0] || m_prevOpt.active_source1 != m_bActiveSource[1])
+    {
+        ReallocateBuffers();
+        m_prevOpt.x_size = m_nXSize;
+        m_prevOpt.z_size = m_nZSize;
+        m_prevOpt.aline_total = A_line_total;
+        m_prevOpt.bline_total = B_line_total;
+    }
+    qDebug() << "reallocating buffer" << et.elapsed();
 
-    ReallocateBuffers();    // safer to call it here
+    //    ReallocateBuffers();    // safer to call it here
 
     int 	        i, error;
     char intfName0[] = "img0", intfName1[] = "img1";
@@ -457,12 +473,12 @@ void DualCamera::DoStartUp()
     // DAQmxErrChk(DAQmxCfgSampClkTiming(gSlaveChtaskHandle, "", m_nALineFrequency, DAQmx_Val_Rising, DAQmx_Val_ContSamps, A_line));
     DAQmxErrChk(DAQmxCfgImplicitTiming(gSlaveChtaskHandle, DAQmx_Val_ContSamps, NULL));
 
-//#ifndef TELESTO2
-//    DAQmxErrChk(DAQmxCreateTask("Slave channel task2", &gSlaveChtaskHandle2));
-//    //    DAQmxErrChk(DAQmxCreateCOPulseChanTime (gSlaveChtaskHandle2, "Dev1/ctr1", "", DAQmx_Val_Seconds	, DAQmx_Val_Low, initialDelay, lowTime, highTime));
-//    DAQmxErrChk(DAQmxCreateCOPulseChanFreq(gSlaveChtaskHandle2, "Dev1/ctr1", "", DAQmx_Val_Hz, DAQmx_Val_Low, 0.0, (float64)m_nALineFrequency/(float64)A_line_total, 0.50));
-//    DAQmxErrChk(DAQmxCfgImplicitTiming(gSlaveChtaskHandle2, DAQmx_Val_ContSamps, NULL));
-//#endif
+    //#ifndef TELESTO2
+    //    DAQmxErrChk(DAQmxCreateTask("Slave channel task2", &gSlaveChtaskHandle2));
+    //    //    DAQmxErrChk(DAQmxCreateCOPulseChanTime (gSlaveChtaskHandle2, "Dev1/ctr1", "", DAQmx_Val_Seconds	, DAQmx_Val_Low, initialDelay, lowTime, highTime));
+    //   DAQmxErrChk(DAQmxCreateCOPulseChanFreq(gSlaveChtaskHandle2, "Dev1/ctr1", "", DAQmx_Val_Hz, DAQmx_Val_Low, 0.0, (float64)m_nALineFrequency/(float64)A_line_total, 0.50));
+    //    DAQmxErrChk(DAQmxCfgImplicitTiming(gSlaveChtaskHandle2, DAQmx_Val_ContSamps, NULL));
+    //#endif
 
     //    DAQmxErrChk(DAQmxCreateTask("Slave channel task2", &gSlaveChtaskHandle2));
     //    DAQmxErrChk(DAQmxCreateAOVoltageChan(gSlaveChtaskHandle2, "Dev1/ao2", "", 0, 9.9, DAQmx_Val_Volts, 0));
@@ -490,19 +506,19 @@ void DualCamera::DoStartUp()
     {
         DAQmxErrChk(DAQmxCfgDigEdgeStartTrig(gMasterAOtaskHandle, "/Dev2/PFI0", DAQmx_Val_Rising)); //external trig
         DAQmxErrChk(DAQmxCfgDigEdgeStartTrig(gSlaveChtaskHandle, "/Dev2/PFI0", DAQmx_Val_Rising)); //external trig
-//        DAQmxErrChk(DAQmxCfgDigEdgeStartTrig(gSlaveChtaskHandle2, "/Dev1/PFI0", DAQmx_Val_Rising)); //external trig
+        //        DAQmxErrChk(DAQmxCfgDigEdgeStartTrig(gSlaveChtaskHandle2, "/Dev1/PFI0", DAQmx_Val_Rising)); //external trig
     }
     else
     {
         DAQmxErrChk(GetTerminalNameWithDevPrefix(gMasterAOtaskHandle, "ao/StartTrigger", startTrigger));
         //printf("startTrigger: %s\n", startTrigger);
         DAQmxErrChk(DAQmxCfgDigEdgeStartTrig(gSlaveChtaskHandle, startTrigger, DAQmx_Val_Rising));
-//        DAQmxErrChk(DAQmxCfgDigEdgeStartTrig(gSlaveChtaskHandle2, startTrigger, DAQmx_Val_Rising));
+        //        DAQmxErrChk(DAQmxCfgDigEdgeStartTrig(gSlaveChtaskHandle2, startTrigger, DAQmx_Val_Rising));
 
     }
-//#ifndef TELESTO2
-//    DAQmxErrChk(DAQmxExportSignal (gSlaveChtaskHandle, DAQmx_Val_CounterOutputEvent, "RTSI0"));
-//#endif
+    //#ifndef TELESTO2
+    //    DAQmxErrChk(DAQmxExportSignal (gSlaveChtaskHandle, DAQmx_Val_CounterOutputEvent, "RTSI0"));
+    //#endif
     //    DAQmxErrChk(DAQmxCfgDigEdgeStartTrig(gSlaveChtaskHandle2, startTrigger, DAQmx_Val_Rising));
 
 
@@ -513,7 +529,7 @@ void DualCamera::DoStartUp()
     DAQmxErrChk(DAQmxWriteAnalogF64(gMasterAOtaskHandle, A_line_total*B_line_total, 0, 10.0, DAQmx_Val_GroupByScanNumber, data, &numMasterWritten, 0));
     DAQmxErrChk(DAQmxRegisterDoneEvent(gMasterAOtaskHandle, 0, DoneCallback2, NULL));
     DAQmxErrChk(DAQmxRegisterDoneEvent(gSlaveChtaskHandle, 0, DoneCallback2, NULL));
-//    DAQmxErrChk(DAQmxRegisterDoneEvent(gSlaveChtaskHandle2, 0, DoneCallback2, NULL));
+    //    DAQmxErrChk(DAQmxRegisterDoneEvent(gSlaveChtaskHandle2, 0, DoneCallback2, NULL));
 
     /*********************************************/
     // Initialization of camera-1
@@ -529,6 +545,8 @@ void DualCamera::DoStartUp()
     //    if (!m_buffer)
     //        m_buffer = new Int16[m_nZSize*A_line*(IsDualSourceOn()?2:1)];
 
+    QElapsedTimer et2;
+    et2.start();
     if (m_bActiveSource[0])
     {
         if (Iid0 == 0)
@@ -581,13 +599,15 @@ void DualCamera::DoStartUp()
             break;
         }
 
-        // create a buffer list with one element
-        errChk(imgCreateBufList(NUM_RING_BUFFERS, &Bid0));
+        if (!m_prevOpt.active_source0)
+        {
+            // create a buffer list with one element
+            errChk(imgCreateBufList(NUM_RING_BUFFERS, &Bid0));
 
-        // compute the size of the required buffer
-        errChk(imgGetAttribute (Sid0, IMG_ATTR_BYTESPERPIXEL, &bytesPerPixel));
+            // compute the size of the required buffer
+            errChk(imgGetAttribute (Sid0, IMG_ATTR_BYTESPERPIXEL, &bytesPerPixel));
 
-        /* the following configuration assigns the following to buffer list
+            /* the following configuration assigns the following to buffer list
                element i:
 
                     1) buffer pointer that will contain image
@@ -595,25 +615,26 @@ void DualCamera::DoStartUp()
                     3) command to loop when this element is reached
 
              */
-        for (i = 0; i < NUM_RING_BUFFERS; i++)
-        {
-            errChk(imgCreateBuffer(Sid0, IMG_HOST_FRAME, m_bufAddrSize, (void **)&ImaqBuffers0[i]));
-            errChk(imgSetBufferElement2(Bid0, i, IMG_BUFF_ADDRESS, ImaqBuffers0[i]));
-            errChk(imgSetBufferElement2(Bid0, i, IMG_BUFF_SIZE, m_bufAddrSize));
-            bufCmd = (i == (NUM_RING_BUFFERS - 1)) ? IMG_CMD_LOOP : IMG_CMD_NEXT; // there are skpped buffernums when AcqWinHeight < 10
-            errChk(imgSetBufferElement2(Bid0, i, IMG_BUFF_COMMAND, bufCmd));
-            //    errChk(imgSetBufferElement2(Bid0, i, IMG_BUFF_SKIPCOUNT, skippedBuffers[i]));
+            for (i = 0; i < NUM_RING_BUFFERS; i++)
+            {
+                errChk(imgCreateBuffer(Sid0, IMG_HOST_FRAME, m_bufAddrSize, (void **)&ImaqBuffers0[i]));
+                errChk(imgSetBufferElement2(Bid0, i, IMG_BUFF_ADDRESS, ImaqBuffers0[i]));
+                errChk(imgSetBufferElement2(Bid0, i, IMG_BUFF_SIZE, m_bufAddrSize));
+                bufCmd = (i == (NUM_RING_BUFFERS - 1)) ? IMG_CMD_LOOP : IMG_CMD_NEXT; // there are skpped buffernums when AcqWinHeight < 10
+                errChk(imgSetBufferElement2(Bid0, i, IMG_BUFF_COMMAND, bufCmd));
+                //    errChk(imgSetBufferElement2(Bid0, i, IMG_BUFF_SKIPCOUNT, skippedBuffers[i]));
+            }
+
+            // lock down the buffers contained in the buffer list
+            errChk(imgMemLock(Bid0));
         }
 
-        // lock down the buffers contained in the buffer list
-        errChk(imgMemLock(Bid0));
-
         // Tell the acquisition to use a line trigger, which should be derived from the scaled encoder signal.
-//#ifdef TELESTO2
-//        errChk(imgSessionLineTrigSource2(Sid0, IMG_SIGNAL_EXTERNAL, 0, IMG_TRIG_POLAR_ACTIVEH, 0));
-//#else
-//        errChk(imgSessionLineTrigSource2(Sid0, IMG_SIGNAL_RTSI, 0, IMG_TRIG_POLAR_ACTIVEH, 0));
-//#endif
+        // #ifdef TELESTO2
+        //        errChk(imgSessionLineTrigSource2(Sid0, IMG_SIGNAL_EXTERNAL, 0, IMG_TRIG_POLAR_ACTIVEH, 0));
+        // #else
+        //        errChk(imgSessionLineTrigSource2(Sid0, IMG_SIGNAL_RTSI, 0, IMG_TRIG_POLAR_ACTIVEH, 0));
+        // #endif
         errChk(imgSessionLineTrigSource2(Sid0, IMG_SIGNAL_EXTERNAL, 0, IMG_TRIG_POLAR_ACTIVEH, 0));
 
         //errChk(imgSessionTriggerConfigure2(Sid0, IMG_SIGNAL_RTSI, 0, IMG_TRIG_POLAR_ACTIVEH, 500, IMG_TRIG_ACTION_CAPTURE));
@@ -627,6 +648,7 @@ void DualCamera::DoStartUp()
         // configure the session to use this buffer list
         /* takes a lot of time */
         errChk(imgSessionConfigure(Sid0, Bid0));
+        m_prevOpt.active_source0 = true;
     }
 
 
@@ -683,40 +705,43 @@ void DualCamera::DoStartUp()
             plotFlag = IMGPLOT_MONO_8;
             break;
         }
-
-        // create a buffer list with one element
-        errChk(imgCreateBufList(NUM_RING_BUFFERS, &Bid1));
-
-        // compute the size of the required buffer
-        errChk(imgGetAttribute (Sid1, IMG_ATTR_BYTESPERPIXEL, &bytesPerPixel));
-
-        /* the following configuration assigns the following to buffer list
-               element i:
-
-                    1) buffer pointer that will contain image
-                    2) size of the buffer for buffer element i
-                    3) command to loop when this element is reached
-
-             */
-        for (i = 0; i < NUM_RING_BUFFERS; i++)
+        if (!m_prevOpt.active_source1)
         {
-            errChk(imgCreateBuffer(Sid1, IMG_HOST_FRAME, m_bufAddrSize, (void **)&ImaqBuffers1[i]));
-            errChk(imgSetBufferElement2(Bid1, i, IMG_BUFF_ADDRESS, ImaqBuffers1[i]));
-            errChk(imgSetBufferElement2(Bid1, i, IMG_BUFF_SIZE, m_bufAddrSize));
-            bufCmd = (i == (NUM_RING_BUFFERS - 1)) ? IMG_CMD_LOOP : IMG_CMD_NEXT; // there are skpped buffernums when AcqWinHeight < 10
-            errChk(imgSetBufferElement2(Bid1, i, IMG_BUFF_COMMAND, bufCmd));
-            //    errChk(imgSetBufferElement2(Bid1, i, IMG_BUFF_SKIPCOUNT, skippedBuffers[i]));
+            // create a buffer list with one element
+            errChk(imgCreateBufList(NUM_RING_BUFFERS, &Bid1));
+
+            // compute the size of the required buffer
+            errChk(imgGetAttribute (Sid1, IMG_ATTR_BYTESPERPIXEL, &bytesPerPixel));
+
+            /* the following configuration assigns the following to buffer list
+                   element i:
+
+                        1) buffer pointer that will contain image
+                        2) size of the buffer for buffer element i
+                        3) command to loop when this element is reached
+
+                 */
+
+            for (i = 0; i < NUM_RING_BUFFERS; i++)
+            {
+                errChk(imgCreateBuffer(Sid1, IMG_HOST_FRAME, m_bufAddrSize, (void **)&ImaqBuffers1[i]));
+                errChk(imgSetBufferElement2(Bid1, i, IMG_BUFF_ADDRESS, ImaqBuffers1[i]));
+                errChk(imgSetBufferElement2(Bid1, i, IMG_BUFF_SIZE, m_bufAddrSize));
+                bufCmd = (i == (NUM_RING_BUFFERS - 1)) ? IMG_CMD_LOOP : IMG_CMD_NEXT; // there are skpped buffernums when AcqWinHeight < 10
+                errChk(imgSetBufferElement2(Bid1, i, IMG_BUFF_COMMAND, bufCmd));
+                //    errChk(imgSetBufferElement2(Bid1, i, IMG_BUFF_SKIPCOUNT, skippedBuffers[i]));
+            }
+
+            // lock down the buffers contained in the buffer list
+            errChk(imgMemLock(Bid1));
         }
 
-        // lock down the buffers contained in the buffer list
-        errChk(imgMemLock(Bid1));
-
         // Tell the acquisition to use a line trigger, which should be derived from the scaled encoder signal.
-//#ifdef TELESTO2
-//        errChk(imgSessionLineTrigSource2(Sid1, IMG_SIGNAL_EXTERNAL, 0, IMG_TRIG_POLAR_ACTIVEH, 0));
-//#else
-//        errChk(imgSessionLineTrigSource2(Sid1, IMG_SIGNAL_RTSI, 0, IMG_TRIG_POLAR_ACTIVEH, 0));
-//#endif
+        // #ifdef TELESTO2
+        //        errChk(imgSessionLineTrigSource2(Sid1, IMG_SIGNAL_EXTERNAL, 0, IMG_TRIG_POLAR_ACTIVEH, 0));
+        // #else
+        //        errChk(imgSessionLineTrigSource2(Sid1, IMG_SIGNAL_RTSI, 0, IMG_TRIG_POLAR_ACTIVEH, 0));
+        // #endif
         errChk(imgSessionLineTrigSource2(Sid1, IMG_SIGNAL_EXTERNAL, 0, IMG_TRIG_POLAR_ACTIVEH, 0));
         //    }
 
@@ -731,57 +756,18 @@ void DualCamera::DoStartUp()
         // configure the session to use this buffer list
         /* takes a lot of time */
         errChk(imgSessionConfigure(Sid1, Bid1));
+        m_prevOpt.active_source1 = true;
     }
-    //}
+
+    qDebug() << "create buffer" << et2.elapsed();
+
+//}
 
 Error:
     if (error)
     {
         QString msg = "Error occured while starting up. ";
-        if (m_bActiveSource[0])
-        {
-            // unlock the buffers in the buffer list
-            if (Bid0 != 0)
-                imgMemUnlock(Bid0);
-
-            // dispose of the buffers
-            for (i = 0; i < NUM_RING_BUFFERS; i++)
-                if (ImaqBuffers0[i] != NULL)
-                    imgDisposeBuffer(ImaqBuffers0[i]);
-
-            // close this buffer list
-            if (Bid0 != 0)
-                imgDisposeBufList(Bid0, FALSE);
-
-            // Close the interface and the session
-            if(Sid0)
-                imgClose (Sid0, TRUE);
-            if(Iid0)
-                imgClose (Iid0, TRUE);
-            Iid0 = 0;
-        }
-        if (m_bActiveSource[1])
-        {
-            // unlock the buffers in the buffer list
-            if (Bid1 != 0)
-                imgMemUnlock(Bid1);
-
-            // dispose of the buffers
-            for (i = 0; i < NUM_RING_BUFFERS; i++)
-                if (ImaqBuffers1[i] != NULL)
-                    imgDisposeBuffer(ImaqBuffers1[i]);
-
-            // close this buffer list
-            if (Bid1 != 0)
-                imgDisposeBufList(Bid1, FALSE);
-
-            // Close the interface and the session
-            if(Sid1)
-                imgClose (Sid1, TRUE);
-            if(Iid1)
-                imgClose (Iid1, TRUE);
-            Iid1 = 0;
-        }
+        DisposeCameraBuffer();
 
         if (DAQmxFailed(error))
         {
@@ -801,11 +787,11 @@ Error:
                 DAQmxClearTask(gSlaveChtaskHandle);
                 gSlaveChtaskHandle = 0;
             }
-//            if (gSlaveChtaskHandle2) {
-//                DAQmxStopTask(gSlaveChtaskHandle2);
-//                DAQmxClearTask(gSlaveChtaskHandle2);
-//                gSlaveChtaskHandle2 = 0;
-//            }
+            //            if (gSlaveChtaskHandle2) {
+            //                DAQmxStopTask(gSlaveChtaskHandle2);
+            //                DAQmxClearTask(gSlaveChtaskHandle2);
+            //                gSlaveChtaskHandle2 = 0;
+            //            }
         }
         m_bToStop = true;
         emit Error(msg);
@@ -849,9 +835,9 @@ void DualCamera::DoRun()
     /*********************************************/
 
     DAQmxErrChk(DAQmxStartTask(gSlaveChtaskHandle));
-//#ifndef TELESTO2
-//    DAQmxErrChk(DAQmxStartTask(gSlaveChtaskHandle2));
-//#endif
+    //#ifndef TELESTO2
+    //    DAQmxErrChk(DAQmxStartTask(gSlaveChtaskHandle2));
+    //#endif
     DAQmxErrChk(DAQmxStartTask(gMasterAOtaskHandle)); /* trigger task must be started last */
 
     int nDataSizeInBytes = m_nZSize*A_line*sizeof(Int16);
@@ -902,13 +888,13 @@ void DualCamera::DoRun()
             }
             else
             {
-            //    memcpy(m_buffer, bufAddr1, nDataSizeInBytes);
+                //    memcpy(m_buffer, bufAddr1, nDataSizeInBytes);
                 for (int j = 0; j < A_line; j++)
                 {
                     Int16* p = ((Int16*)m_buffer)+j*m_nZSize;
                     Int16* p2 = ((Int16*)bufAddr1)+j*m_nZSize;
                     for (int i = 0; i < m_nZSize; i++)
-                       p[m_nZSize-1-i] = p2[i];
+                        p[m_nZSize-1-i] = p2[i];
                 }
             }
         }
@@ -921,21 +907,21 @@ void DualCamera::DoRun()
             }
             else
             {
-//                memcpy(((char*)m_buffer)+nDataSizeInBytes, bufAddr1, nDataSizeInBytes);
+                //                memcpy(((char*)m_buffer)+nDataSizeInBytes, bufAddr1, nDataSizeInBytes);
 
                 for (int j = 0; j < A_line; j++)
                 {
                     Int16* p = ((Int16*)m_buffer)+nDataSize+j*m_nZSize;
                     Int16* p2 = ((Int16*)bufAddr1)+j*m_nZSize;
                     for (int i = 0; i < m_nZSize; i++)
-                       p[m_nZSize-1-i] = p2[i];
+                        p[m_nZSize-1-i] = p2[i];
                 }
 
-               // int nSizePerLine = m_nZSize*sizeof(Int16);
-               // for (int i = 0; i < A_line; i++)
-               // {
+                // int nSizePerLine = m_nZSize*sizeof(Int16);
+                // for (int i = 0; i < A_line; i++)
+                // {
                 //    memcpy(((char*)m_buffer)+nDataSizeInBytes+nSizePerLine*(A_line-1-i), ((char*)bufAddr1)+nSizePerLine*i, nSizePerLine);
-               // }
+                // }
             }
         }
 
@@ -992,11 +978,11 @@ Error:
                 DAQmxClearTask(gSlaveChtaskHandle);
                 gSlaveChtaskHandle = 0;
             }
-//            if (gSlaveChtaskHandle2) {
-//                DAQmxStopTask(gSlaveChtaskHandle2);
-//                DAQmxClearTask(gSlaveChtaskHandle2);
-//                gSlaveChtaskHandle2 = 0;
-//            }
+            //            if (gSlaveChtaskHandle2) {
+            //                DAQmxStopTask(gSlaveChtaskHandle2);
+            //                DAQmxClearTask(gSlaveChtaskHandle2);
+            //                gSlaveChtaskHandle2 = 0;
+            //            }
         }
         emit Error(msg);
     }
@@ -1042,58 +1028,82 @@ void DualCamera::DoStop()
     }
 
     DAQmxStopTask(gSlaveChtaskHandle);
-//#ifndef TELESTO2
-//    DAQmxStopTask(gSlaveChtaskHandle2);
-//#endif
+    //#ifndef TELESTO2
+    //    DAQmxStopTask(gSlaveChtaskHandle2);
+    //#endif
     DAQmxStopTask(gMasterAOtaskHandle);
 
     //if (cn == 10)
     //{
-    if (m_bActiveSource[0])
-    {
-        imgMemUnlock(Bid0);
-        // dispose of the buffers
-        for (int i = 0; i < NUM_RING_BUFFERS; i++)
-            if (ImaqBuffers0[i] != NULL)
-                imgDisposeBuffer(ImaqBuffers0[i]);
-
-        // close this buffer list
-        imgDisposeBufList(Bid0, FALSE);
-        // Close the interface and the session
-        imgClose (Sid0, TRUE);
-        /* takes a lot of time */
-        //        imgClose (Iid0, TRUE);
-    }
-
-    if (m_bActiveSource[1])
-    {
-        // unlock the buffers in the buffer list
-        imgMemUnlock(Bid1);
-        // dispose of the buffers
-        for (int i = 0; i < NUM_RING_BUFFERS; i++)
-            if (ImaqBuffers1[i] != NULL)
-                imgDisposeBuffer(ImaqBuffers1[i]);
-
-        // close this buffer list
-        imgDisposeBufList(Bid1, FALSE);
-        // Close the interface and the session
-        imgClose (Sid1, TRUE);
-        /* takes a lot of time */
-        //        imgClose (Iid1, TRUE);
-    }
-
+    if (!m_bRecording)
+        DisposeCameraBuffer();
 
     DAQmxClearTask(gMasterAOtaskHandle);
     gMasterAOtaskHandle = 0;
     /* takes a little time */
     DAQmxClearTask(gSlaveChtaskHandle);
     gSlaveChtaskHandle = 0;
-//    DAQmxClearTask(gSlaveChtaskHandle2);
-//    gSlaveChtaskHandle2 = 0;
-    // }
+    //   DAQmxClearTask(gSlaveChtaskHandle2);
+    //  gSlaveChtaskHandle2 = 0;
+    //}
 }
 
+void DualCamera::DisposeCameraBuffer()
+{
+    QElapsedTimer et;
+    et.start();
+    if (m_bActiveSource[0])
+    {
+        // unlock the buffers in the buffer list
+        if (Bid0 != 0)
+            imgMemUnlock(Bid0);
 
+        // dispose of the buffers
+        for (int i = 0; i < NUM_RING_BUFFERS; i++)
+            if (ImaqBuffers0[i] != NULL)
+                imgDisposeBuffer(ImaqBuffers0[i]);
+
+        // close this buffer list
+        if (Bid0 != 0)
+            imgDisposeBufList(Bid0, FALSE);
+
+        // Close the interface and the session
+        if(Sid0)
+            imgClose (Sid0, TRUE);
+        if(Iid0)
+            imgClose (Iid0, TRUE);
+        Iid0 = 0;
+        Sid0 = 0;
+    }
+    if (m_bActiveSource[1])
+    {
+        // unlock the buffers in the buffer list
+        if (Bid1 != 0)
+            imgMemUnlock(Bid1);
+
+        // dispose of the buffers
+        for (int i = 0; i < NUM_RING_BUFFERS; i++)
+            if (ImaqBuffers1[i] != NULL)
+                imgDisposeBuffer(ImaqBuffers1[i]);
+
+        // close this buffer list
+        if (Bid1 != 0)
+            imgDisposeBufList(Bid1, FALSE);
+
+        // Close the interface and the session
+        if(Sid1)
+            imgClose (Sid1, TRUE);
+        if(Iid1)
+            imgClose (Iid1, TRUE);
+        Iid1 = 0;
+        Sid1 = 0;
+    }
+    m_prevOpt.active_source0 = false;
+    m_prevOpt.active_source1 = false;
+    m_bRecording = false;
+
+    qDebug() << "dispose buffer" << et.elapsed();
+}
 
 int32 CVICALLBACK DoneCallback2(TaskHandle taskHandle, int32 status, void *callbackData)
 {
@@ -1117,11 +1127,11 @@ Error:
             DAQmxClearTask(gSlaveChtaskHandle);
             gSlaveChtaskHandle = 0;
         }
-//        if (gSlaveChtaskHandle2) {
-//            DAQmxStopTask(gSlaveChtaskHandle2);
-//            DAQmxClearTask(gSlaveChtaskHandle2);
-//            gSlaveChtaskHandle = 0;
-//        }
+        //        if (gSlaveChtaskHandle2) {
+        //            DAQmxStopTask(gSlaveChtaskHandle2);
+        //            DAQmxClearTask(gSlaveChtaskHandle2);
+        //            gSlaveChtaskHandle = 0;
+        //        }
         printf("DAQmx Error: %s\n", errBuff);
     }
     return 0;

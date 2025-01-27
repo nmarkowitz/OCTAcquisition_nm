@@ -1,4 +1,4 @@
-#-------------------------------------------------
+x#-------------------------------------------------
 #
 # Project created by QtCreator 2014-07-16T12:06:49
 #
@@ -130,13 +130,16 @@ RESOURCES += \
     OCT.qrc
 
 
-LIBS += -L"C:/Program Files (x86)/National Instruments/Shared/ExternalCompilerSupport/C/lib64/msvc" \
-        -L"e:\sw\vtk5.10.1_x64\lib\vtk-5.10" -L"e:\sw\nifti2.0.0_x64\lib" \
-        -L"e:\sw\zlib_x64\lib"  -L"e:\sw\fftw3_x64"
-INCLUDEPATH += "QVTKWidget" "e:\sw\vtk5.10.1_x64\include\vtk-5.10" \
-                "e:\sw\fftw3_x64" "e:\sw\nifti2.0.0_x64\include\nifti"
+LIBS += -L"E:/src/OCTAcquisition/sw/NI/C/lib64/msvc" \
+        -L"e:\src\OCTAcquisition\sw\vtk5.10.1_x64\lib\vtk-5.10" -L"e:\src\OCTAcquisition\sw\nifti2.0.0_x64\lib" \
+        -L"e:\src\OCTAcquisition\sw\zlib_x64\lib"  -L"e:\src\OCTAcquisition\sw\fftw3_x64"
+INCLUDEPATH += "QVTKWidget" "e:\src\OCTAcquisition\sw\vtk5.10.1_x64\include\vtk-5.10" \
+                "e:\src\OCTAcquisition\sw\fftw3_x64" "e:\src\OCTAcquisition\sw\nifti2.0.0_x64\include\nifti"
 
-INCLUDEPATH += "C:/Program Files (x86)/National Instruments/Shared/ExternalCompilerSupport/C/include"
+#INCLUDEPATH += "C:/Program Files (x86)/National Instruments/Shared/ExternalCompilerSupport/C/include"
+INCLUDEPATH += "E:\src\OCTAcquisition\sw\NI\C\Include"
+INCLUDEPATH += "E:\src\OCTAcquisition\sw\vtk5.10.1_x64\bin"
+
 
 #INCLUDEPATH += "C:/Program Files (x86)/National Instruments/NI-DAQ/DAQmx ANSI C Dev/include/"
 #DEPENDPATH += "C:/Program Files (x86)/National Instruments/NI-DAQ/DAQmx ANSI C Dev/include/"

@@ -7,7 +7,7 @@
 #define PROCESSED_BUFFER_SIZE   2000
 
 DataStreamHandler::DataStreamHandler(QObject *parent) : QObject(parent), m_nDataLength(0),
-    m_bAllProcessed(false), m_bStopped(false), m_bRawSavingMode(false), m_bDualSource(false)
+    m_bAllProcessed(false), m_bStopped(false), m_bRawSavingMode(false), m_bDualSource(false), m_nMaxFrame(0)
 {
     Reset();
 }
@@ -43,6 +43,8 @@ void DataStreamHandler::SetDataInfo(const QVariantMap& info)
         m_nFrameTarget = info["FrameTarget"].toInt();
     else
         m_nFrameTarget = 0;
+
+    m_nMaxFrame = info["SizeY"].toInt();
 }
 
 void DataStreamHandler::ReleaseAllBuffers()
@@ -96,8 +98,10 @@ void DataStreamHandler::OnSourceDataAvailable(const qint16 *ptr, int nsize, int 
     {
         emit ProcessingRequested(m_bufferSource.last(), nsize, frame_number, scanId);
     }
-}
 
+    if (frame_number >= m_nMaxFrame)
+        emit MaxFrameReached();
+}
 
 void DataStreamHandler::OnFrameProcessed(const float* ptr, int nsize, int frame_number, qlonglong scanId)
 {

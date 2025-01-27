@@ -129,6 +129,13 @@ public slots:
         m_bOutputCombinedOnly = bOnly;
     }
 
+    void SetRecording(bool b)
+    {
+        m_bRecording = b;
+    }
+
+    virtual void PostRecordingCleanUp() {};
+
 protected slots:
     void Run();
 
@@ -167,6 +174,8 @@ protected:
     bool    m_bExternalTrigger;
     bool    m_bExternalTriggerEnabled;
     bool    m_bOutputCombinedOnly;
+
+    bool    m_bRecording;
 
     qlonglong   m_nScanId;
 };

@@ -15,6 +15,7 @@
 #include <QMutexLocker>
 #include <QDateTime>
 #include "SurfaceFind2.h"
+#include <QElapsedTimer>
 
 #ifndef PI
 #define PI      3.1415926535
@@ -248,6 +249,8 @@ void DataProcessor::ReceiveData(const qint16 *data, int nSize, int nFrame, qlong
 
 void DataProcessor::OnSourceDataReceived(const qint16* data, int nSize, int nFrame, qlonglong nScanId)
 {
+    QElapsedTimer t;
+    t.start();
     if (m_bDualSource)
     {
         for (int i = 0; i < nSize/2; i++)
@@ -287,6 +290,7 @@ void DataProcessor::OnSourceDataReceived(const qint16* data, int nSize, int nFra
     m_nFrame = nFrame;
     m_nScanId = nScanId;
     Process();
+ //   qDebug() << "Process time" << t.elapsed();
 }
 
 void DataProcessor::SetMode(int nMode)
@@ -2013,7 +2017,7 @@ void DataProcessor::SurfaceFitting()
         {
             z_movement = 0;
             cmd[0]=0;
-            sprintf(cmd, "E:\\src\\OCT\\send_OCTdone.exe zHigh");
+            sprintf(cmd, "E:\\src\\OCTAcquisition\\send_OCTdone.exe zHigh");
             system(cmd);
             qDebug() << "zHigh" ;
         }
@@ -2022,7 +2026,7 @@ void DataProcessor::SurfaceFitting()
         {
             z_movement = 0;
             cmd[0]=0;
-            sprintf(cmd, "E:\\src\\OCT\\send_OCTdone.exe zLow");
+            sprintf(cmd, "E:\\src\\OCTAcquisition\\send_OCTdone.exe zLow");
             system(cmd);
             qDebug() << "zLow";
         }
@@ -2033,7 +2037,7 @@ void DataProcessor::SurfaceFitting()
         {
             z_movement = 0;
             cmd[0]=0;
-            sprintf(cmd, "E:\\src\\OCT\\send_OCTdone.exe zHigh");
+            sprintf(cmd, "E:\\src\\OCTAcquisition\\send_OCTdone.exe zHigh");
             system(cmd);
             qDebug() << "zHigh" ;
         }
@@ -2047,7 +2051,7 @@ void DataProcessor::SurfaceFitting()
                     qDebug() << "Hello 1" << Min_Depth;
                     z_movement = - Min_Depth * zpixel_size;
                     cmd[0]=0;
-                    sprintf(cmd, "E:\\src\\OCT\\send_OCTdone.exe z%.0f", z_movement);
+                    sprintf(cmd, "E:\\src\\OCTAcquisition\\send_OCTdone.exe z%.0f", z_movement);
                     system(cmd);
                 }
                 else
@@ -2055,7 +2059,7 @@ void DataProcessor::SurfaceFitting()
                     qDebug() << "Hello 2";
                     z_movement = 0;
                     cmd[0]=0;
-                    sprintf(cmd, "E:\\src\\OCT\\send_OCTdone.exe z%.0f", z_movement);
+                    sprintf(cmd, "E:\\src\\OCTAcquisition\\send_OCTdone.exe z%.0f", z_movement);
                     system(cmd);
                 }
             }
@@ -2075,7 +2079,7 @@ void DataProcessor::SurfaceFitting()
                     z_movement = (z_movement_prelim - Min_Depth) * zpixel_size;
                     qDebug() << "Hello 3" << z_movement_prelim << Min_Depth;
                     cmd[0]=0;
-                    sprintf(cmd, "E:\\src\\OCT\\send_OCTdone.exe z%.0f", z_movement);
+                    sprintf(cmd, "E:\\src\\OCTAcquisition\\send_OCTdone.exe z%.0f", z_movement);
                     system(cmd);
                 }
                 else
@@ -2083,7 +2087,7 @@ void DataProcessor::SurfaceFitting()
                     z_movement = z_movement_prelim * zpixel_size;
                     qDebug() << "Hello 4" << z_movement_prelim << Min_Depth;
                     cmd[0]=0;
-                    sprintf(cmd, "E:\\src\\OCT\\send_OCTdone.exe z%.0f", z_movement);
+                    sprintf(cmd, "E:\\src\\OCTAcquisition\\send_OCTdone.exe z%.0f", z_movement);
                     system(cmd);
                 }
             }
@@ -2093,7 +2097,7 @@ void DataProcessor::SurfaceFitting()
 
     // send msg. replace 0 with a string with z#### (no space and micrometer without decimals)
     //cmd[0]=0;
-    //sprintf(cmd, "E:\\src\\OCT\\send_OCTdone.exe z%.0f", z_movement);
+    //sprintf(cmd, "E:\\src\\OCTAcquisition\\send_OCTdone.exe z%.0f", z_movement);
     //system(cmd);
 
     fftwf_free(Surface_Depth);

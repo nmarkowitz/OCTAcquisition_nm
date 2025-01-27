@@ -24,7 +24,9 @@ DataSource::DataSource(const QString& name, QObject *parent) : QObject(parent),
     m_nTargetFrame(0),
     m_bExternalTrigger(false),
     m_bExternalTriggerEnabled(true),
-    m_nScanId(0)
+    m_nScanId(0),
+    m_bRecording(false),
+    m_bOutputCombinedOnly(false)
 {
     m_bActiveSource[0] = true;
     m_bActiveSource[1] = false;

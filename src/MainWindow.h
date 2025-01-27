@@ -4,6 +4,7 @@
 #include <QMainWindow>
 #include <QThread>
 #include <QMap>
+#include <QElapsedTimer>
 #include "DataProcessor.h"
 
 namespace Ui {
@@ -82,6 +83,11 @@ public slots:
     void OnConnectFileServer();
     void OnDisconnectFileServer();
 
+    void OnDataSourceMaxFrameReached();
+
+    void StopRecorder(bool bManual = true);
+    void StopDataSource(bool bManual = true);
+
 protected slots:
     void OnIdle();
     void OnSettingChanged(const QString& name = "");
@@ -98,10 +104,12 @@ protected slots:
     {
         m_nFileNumberCount = -1;
     }
+    void OnScanRequestedFromClient(bool b2ndAngle = false);
 
 private:
     bool UpdateScanInfo(const QVariantMap& info);
     void DoScan(int nProcessMode, bool autoRecordToCache);
+    void UpdateSecondAngleInfo(QVariantMap& map);
 
     Ui::MainWindow *ui;
     PanelScanPattern*   m_panelScanPattern;
@@ -141,6 +149,10 @@ private:
 
     bool                m_b3DFocusing;
     bool                m_bAutoTransferData;
+    QElapsedTimer       m_timerElapsed;
+
+    bool                m_bMaxFrameReached;
+    bool                m_bScanRequestedFromClient;
 };
 
 #endif // MAINWINDOW_H

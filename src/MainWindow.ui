@@ -68,6 +68,9 @@
        </property>
        <item>
         <widget class="QFrame" name="frameTopBar">
+         <property name="enabled">
+          <bool>true</bool>
+         </property>
          <property name="frameShape">
           <enum>QFrame::Panel</enum>
          </property>
@@ -456,8 +459,8 @@
         <rect>
          <x>0</x>
          <y>0</y>
-         <width>57</width>
-         <height>851</height>
+         <width>69</width>
+         <height>844</height>
         </rect>
        </property>
       </widget>
@@ -471,7 +474,7 @@
      <x>0</x>
      <y>0</y>
      <width>1158</width>
-     <height>18</height>
+     <height>22</height>
     </rect>
    </property>
    <widget class="QMenu" name="menuFile">

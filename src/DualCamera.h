@@ -25,6 +25,10 @@ signals:
 public slots:
     bool SetScanInfo(const QVariantMap& info);
     void TurnOnSLD(bool bOn);
+    void PostRecordingCleanUp()
+    {
+        DisposeCameraBuffer();
+    }
 
 protected:
     void DoStartUp();
@@ -32,6 +36,7 @@ protected:
     void DoRun();
     void ReallocateBuffers();
     void ReleaseDataBuffers();
+    void DisposeCameraBuffer();
 
 private:
     INTERFACE_ID   m_nInterfaceId;
@@ -40,6 +45,17 @@ private:
     short int*  m_buffer;
     int         m_bufAddrSize;
     bool        m_bPhaseCorrection;
+
+    struct PreviousSetting {
+        int x_size;
+        int z_size;
+        int aline_total;
+        int bline_total;
+        bool active_source0;
+        bool active_source1;
+    };
+
+    PreviousSetting  m_prevOpt;
 };
 
 #endif // DualCamera_H

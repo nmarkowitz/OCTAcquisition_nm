@@ -5,6 +5,7 @@
 #include <QList>
 #include <QThread>
 #include <QVariantMap>
+#include <QMutex>
 
 #define NUM_OF_PROCESSORS   128
 

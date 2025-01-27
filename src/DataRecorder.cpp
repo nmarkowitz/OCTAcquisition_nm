@@ -69,9 +69,7 @@ void DataRecorder::Start()
         {
             if (m_bOutputFocus)
             {
-                if (m_dataFocus)
-                    delete[] m_dataFocus;
-                m_dataFocus = new float[m_niftiHeader.dim[1]*m_niftiHeader.dim[3]];
+
             }
         }
         else
@@ -363,7 +361,6 @@ void DataRecorder::WriteFrame(const char* buffer, int nFrameSizeInBytes, int nfr
             emit Stopped();
         if (m_bRawData)
             emit RawDataSaved(m_strFilename);
-        qDebug() << "****************scan stopped" << QDateTime::currentDateTime();
     }
 }
 
@@ -403,8 +400,9 @@ void DataRecorder::SetDataInfo(const QVariantMap &map)
     if (nScanMode == Global::Mode3D)
     {
         m_nFrameTarget = map["SizeY"].toInt()*m_nBScanRepeats;
-        if (m_nAScanRepeats > 1)
-           m_nFrameTarget = map["SizeY"].toInt()*map["SizeX"].toInt();
+        if (m_nAScanRepeats > 1){
+            m_nFrameTarget = map["SizeY"].toInt()*map["SizeX"].toInt();
+        }
     }
 
     m_bUseSurfaceFinding = map["UseSurfaceFinding"].toBool();
@@ -451,6 +449,13 @@ void DataRecorder::SetDataInfo(const QVariantMap &map)
         m_nCropY1 = crop["CropY1"].toInt();
         m_niftiHeader.dim[1] = m_nCropX1 - m_nCropX0 + 1;
         m_niftiHeader.dim[2] = m_nCropY1 - m_nCropY0 + 1;
+    }
+
+    if (m_bOutputFocus)
+    {
+        if (m_dataFocus)
+            delete[] m_dataFocus;
+        m_dataFocus = new float[m_niftiHeader.dim[1]*m_niftiHeader.dim[3]];
     }
 
     if (nScanMode == Global::Mode3D)

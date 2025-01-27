@@ -34,8 +34,10 @@ void OCTClient::OnConnected()
 void OCTClient::OnTextMessageReceived(const QString& message)
 {
 //    qDebug() << "Message received: " << message;
-    if (message == "start oct")
-        emit ScanRequested();
+    if (message.toLower() == "start oct")
+        emit ScanRequested(false);
+    else if (message.toLower() == "start oct2")  // use 2nd angle
+        emit ScanRequested(true);
 }
 
 void OCTClient::OnError()

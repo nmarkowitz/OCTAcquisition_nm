@@ -25,7 +25,7 @@ public:
 signals:
     void Connected(bool bConnected = true);
     void Disconnected();
-    void ScanRequested();
+    void ScanRequested(bool b2ndAngle = false);
     void Error(const QString& error_msg);
 
     void ConnectRequested();

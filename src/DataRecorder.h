@@ -68,7 +68,7 @@ private:
     int         m_nSizeZ;
     int         m_nCropX0, m_nCropX1, m_nCropY0, m_nCropY1;
     int         m_nFrameTarget;
-    int         m_bRawData;
+    bool        m_bRawData;
     int         m_nStartFrame;
     bool        m_bEmitStopSignal;
     bool        m_bDualSource;

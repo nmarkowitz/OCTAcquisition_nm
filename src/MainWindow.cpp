@@ -46,7 +46,9 @@ MainWindow::MainWindow(QWidget *parent) :
     m_bShow1DView(false),
     m_nVolumesToSave(0),
     m_nFileNumberCount(-1),
-    m_bAutoTransferData(false)
+    m_bAutoTransferData(false),
+    m_bMaxFrameReached(false),
+    m_bScanRequestedFromClient(false)
 {
     ui->setupUi(this);
     ui->statusBar->hide();
@@ -130,6 +132,8 @@ MainWindow::MainWindow(QWidget *parent) :
     connect(m_dataProcessors, SIGNAL(ProcessedDataAvailable(const float*,int,int,qlonglong)),
             m_dataHandler, SLOT(OnFrameProcessed(const float*,int,int,qlonglong)));
 
+    connect(m_dataHandler, SIGNAL(MaxFrameReached()), SLOT(OnDataSourceMaxFrameReached()), Qt::QueuedConnection);
+
     connect(m_dataProcessors, SIGNAL(ReferenceReady()), SLOT(OnStop()));
     connect(m_dataProcessors, SIGNAL(FocusDataAvailable(float*,int)), SLOT(OnStop()));
     connect(m_dataProcessors, SIGNAL(DepthInfoAvailable(double,double)), SLOT(OnStop()));
@@ -143,7 +147,7 @@ MainWindow::MainWindow(QWidget *parent) :
     m_dataRecorder = new DataRecorder;
     m_dataRecorder->moveToThread(&m_threadDataRecorder);
     m_threadDataRecorder.start();
-    connect(m_dataRecorder, SIGNAL(Stopped()), SLOT(OnRecorderStopped())); //, Qt::QueuedConnection);
+    connect(m_dataRecorder, SIGNAL(Stopped()), SLOT(OnRecorderStopped()), Qt::QueuedConnection);
     connect(m_dataRecorder, SIGNAL(Processed3DDataSaved(QString)), SLOT(On3DDataSaved(QString)), Qt::QueuedConnection);
     connect(m_dataRecorder, SIGNAL(SurfaceFindingDataAvailable(const float*,int,int,int)), ui->widgetView,
             SLOT(OnSurfaceFindingDataAvailable(const float*,int,int,int)), Qt::QueuedConnection);
@@ -176,8 +180,8 @@ MainWindow::MainWindow(QWidget *parent) :
     if (v.isValid())
         restoreGeometry(v.toByteArray());
     v = s.value("MainWindow/State");
-    if (v.isValid())
-        restoreState(v.toByteArray());
+ //   if (v.isValid())
+ //       restoreState(v.toByteArray());
 
     v = s.value("MapView/Geometry");
     if (v.isValid())
@@ -194,7 +198,7 @@ MainWindow::MainWindow(QWidget *parent) :
     // OCT client
     QString url = s.value("Application/OCTServer").toString();
     m_client = new OCTClient(url, this);
-    connect(m_client, SIGNAL(ScanRequested()), SLOT(OnRecord()), Qt::UniqueConnection);
+    connect(m_client, SIGNAL(ScanRequested(bool)), SLOT(OnScanRequestedFromClient(bool)), Qt::UniqueConnection);
     connect(m_client, SIGNAL(Connected(bool)), ui->actionConnectServer, SLOT(setDisabled(bool)));
     connect(m_client, SIGNAL(Connected(bool)), ui->actionDisconnectServer, SLOT(setEnabled(bool)));
     connect(ui->actionConnectServer, SIGNAL(triggered()), SLOT(OnConnectServer()));
@@ -397,6 +401,11 @@ void MainWindow::OnIdle()
     ui->actionDepthMeasurement->setEnabled(!m_bScanning);
 
     ui->checkBoxNoPreview->setEnabled(!m_bScanning);
+    if (!m_bScanning)
+        ui->widgetView->setProperty("IsRecording", false);
+
+    if (!ui->mainToolBar->isVisible())
+        ui->mainToolBar->show();
 }
 
 void MainWindow::closeEvent(QCloseEvent *e)
@@ -551,8 +560,25 @@ void MainWindow::OnScan(bool autoRecordToCache)
     DoScan(DataProcessor::PM_Scan, autoRecordToCache);
 }
 
+void MainWindow::UpdateSecondAngleInfo(QVariantMap& map)
+{
+    bool b2ndAngle = map["SecondAngle"].toBool();
+    if (property("request_from_client").toBool())
+    {
+        b2ndAngle = property("2nd_angle").toBool();
+    }
+    if (b2ndAngle)
+    {
+        map["SizeX"] = map["SizeX2"];
+        map["FovX"] = map["FovX2"];
+        map["PixelSizeX"] = map["PixelSizeX2"];
+    }
+}
+
 void MainWindow::DoScan(int nProcessMode, bool autoRecordToCache)
 {
+    m_bScanRequestedFromClient = false;
+    m_bMaxFrameReached = false;
     if (!m_dataSource->IsSourceOn(0) && !m_dataSource->IsSourceOn(1))
     {
         m_dataSource->SetSource0(true);
@@ -562,6 +588,8 @@ void MainWindow::DoScan(int nProcessMode, bool autoRecordToCache)
     map.unite(Global::mSettingsProcessing);
     map.unite(Global::mSettingsFocusDepth);
     map["FullSpeed"] = (ui->checkBoxNoPreview->isChecked());
+
+    UpdateSecondAngleInfo(map);
 
     if (autoRecordToCache && Global::ptr()->GetScanMode() == Global::Mode3D)
         m_bRecording = true;
@@ -588,11 +616,14 @@ void MainWindow::DoScan(int nProcessMode, bool autoRecordToCache)
         map["SaveMultiLayerMaps"] = false;
         map["RawData"] = false;
         map["Save2DMapOnly"] = false;
-        map["Filename"] = QStandardPaths::locate(QStandardPaths::TempLocation, "", QStandardPaths::LocateDirectory) + "oct_temp3d.nii";
+    //    map["Filename"] = QStandardPaths::locate(QStandardPaths::TempLocation, "", QStandardPaths::LocateDirectory) + "oct_temp3d.nii";
+        map["Filename"] = "E://oct_temp3d.nii";
         map["DualSource"] = m_dataSource->IsDualSourceOn();
         map["OutputCombinedOnly"] = m_dataSource->GetOutputCombinedOnly();
         map["SecondCamera"] = m_dataSource->IsSourceOn(1);
         map["AutoStop3D"] = Global::mSettingsScanPattern["AutoStop3D"];
+
+        UpdateSecondAngleInfo(map);
 
         m_dataRecorder->SetDataInfo(map);
         m_dataRecorder->SetStartFrame(m_dataHandler->GetCurrentSourceFrame()+1);
@@ -600,13 +631,18 @@ void MainWindow::DoScan(int nProcessMode, bool autoRecordToCache)
         connect(m_dataHandler, SIGNAL(ProcessedDataReady(const float*,int,int,qlonglong)),
                 m_dataRecorder, SLOT(OnProcessedDataAvailable(const float*,int,int,qlonglong)), Qt::UniqueConnection);
     }
-
+    setProperty("request_from_client", false);
     m_dataSource->Scan(Global::ptr()->GetScanMode());
     m_bScanning = true;
 }
 
 void MainWindow::OnRecord(bool bManualStart)
 {
+    qDebug() << "***** start requested. " << m_timerElapsed.elapsed() << "ms since last stop";
+    m_bScanRequestedFromClient = false;
+    m_bMaxFrameReached = false;
+    m_dataSource->SetRecording(true);
+    ui->widgetView->setProperty("IsRecording", true);
     if (m_bRecording)
     {
         qDebug() << "Still recording. Should not call record again.";
@@ -630,8 +666,10 @@ void MainWindow::OnRecord(bool bManualStart)
     if (Global::mSettingsRecording["StopRecordingByFrame"].toBool())
         map["FrameTarget"] = Global::mSettingsRecording["NumberOfFrames"].toInt();
     int nScanMode = Global::ptr()->GetScanMode();
-    if (nScanMode == Global::Mode1D)
+    if (nScanMode == Global::Mode1D){
         map["SizeX"] = 1;
+        map["SizeX2"] = 1;
+    }
     QString prefix = Global::mSettingsGeneral["DatasetFolder"].toString() + "/test";
     prefix.replace("/", "\\");
 
@@ -690,6 +728,7 @@ void MainWindow::OnRecord(bool bManualStart)
     if (nScanMode == Global::Mode2D && map["ScanY"].toBool())
     {
         map["SizeX"] = map["SizeY"];
+        map["SizeX2"] = map["SizeY"];
     }
 
     int nBScanRepeats = (Global::Mode3D ? Global::mSettingsAveraging["BScanAveraging"].toInt():1);
@@ -698,6 +737,9 @@ void MainWindow::OnRecord(bool bManualStart)
     keys = Global::mSettingsAveraging.keys();
     foreach (QString key, keys)
         map[key] = Global::mSettingsAveraging[key];
+
+    UpdateSecondAngleInfo(map);
+
     if (nDataFormat == 0 || nDataFormat == 2)
     {
         map["RawData"] = false;
@@ -738,6 +780,22 @@ void MainWindow::OnRecord(bool bManualStart)
 
 void MainWindow::OnStop(bool bManual)
 {
+    qDebug() << "******stop requested " << QDateTime::currentDateTime();
+    m_timerElapsed.start();
+    StopDataSource(bManual);
+    StopRecorder(bManual);
+}
+
+void MainWindow::StopDataSource(bool bManual)
+{
+    if (bManual)
+        m_dataSource->SetRecording(false);
+
+    m_dataSource->Stop();
+}
+
+void MainWindow::StopRecorder(bool bManual)
+{
     if (bManual)
     {
         m_nVolumesToSave = 0;
@@ -747,16 +805,14 @@ void MainWindow::OnStop(bool bManual)
     }
 
     disconnect(m_dataHandler, SIGNAL(ProcessedDataReady(const float*,int,int,qlonglong)),
-            m_dataRecorder, SLOT(OnProcessedDataAvailable(const float*,int,int,qlonglong)));
+               m_dataRecorder, SLOT(OnProcessedDataAvailable(const float*,int,int,qlonglong)));
     disconnect(m_dataHandler, SIGNAL(SourceDataBufferReady(const qint16*,int,int,qlonglong)),
-            m_rawdataRecorder, SLOT(OnSourceDataAvailable(const qint16*,int,int,qlonglong)));
-    m_dataSource->Stop();
+               m_rawdataRecorder, SLOT(OnSourceDataAvailable(const qint16*,int,int,qlonglong)));
     m_dataHandler->Stop();
     m_dataRecorder->Stop();
     m_rawdataRecorder->Stop();
     m_bRecording = false;
 }
-
 
 void MainWindow::OnReference()
 {
@@ -801,7 +857,7 @@ void MainWindow::OnSettingChanged(const QString &name)
     else if (sender() == m_panelScanPattern)
     {
         Global::mSettingsScanPattern =  m_panelScanPattern->GetSettings();
-        if (name == "SizeX" || name == "PixelSizeX" || name == "FovX")
+        if (name == "SizeX" || name == "PixelSizeX" || name == "FovX" || name == "SizeX2" || name == "PixelSizeX2" || name == "FovX2")
         {
             UpdateScanInfo(Global::mSettingsScanPattern);
         }
@@ -914,32 +970,67 @@ void MainWindow::OnRecorderStopped()
 {
     if (!m_dataRecorder->IsRecording() && !m_rawdataRecorder->IsRecording())
     {
-        OnStop(false);
+        StopRecorder(false);
+        int nScanMode = Global::ptr()->GetScanMode();
+        if (nScanMode == Global::Mode3D) // && Global::mSettingsRecording["StopRecordingByVolume"].toBool())
+        {
+            qDebug() << "volumes to save" << m_nVolumesToSave;
+            m_nVolumesToSave--;
+            if (m_nVolumesToSave > 0)
+            {
+                QTimer::singleShot(0, this, SLOT(OnAutoRecord()));
+            }
+            else
+            {
+                if (m_bScanRequestedFromClient)
+                {
+                    m_bScanRequestedFromClient = false;
+                    QTimer::singleShot(0, this, SLOT(OnAutoRecord()));
+                }
+            }
+            qDebug() << "saving completed";
+        }
     }
 
     // send msg
 //    QThread::msleep(4000);
-//    system("E:\\src\\OCT\\send_OCTdone.exe r");
+//    system("E:\\src\\OCTAcquisition\\send_OCTdone.exe r");
 }
 
 void MainWindow::OnDataSourceStopped()
 {
     int nScanMode = Global::ptr()->GetScanMode();
-    if (nScanMode == Global::Mode3D && Global::mSettingsRecording["StopRecordingByVolume"].toBool())
+    if (nScanMode == Global::Mode3D) // && Global::mSettingsRecording["StopRecordingByVolume"].toBool())
     {
-        m_nVolumesToSave--;
-        if (m_nVolumesToSave > 0)
+        if (m_nVolumesToSave-1 > 0)
         {
             m_dataSource->SetExternalTriggerEnabled(false);
-            QTimer::singleShot(0, this, SLOT(OnAutoRecord()));
+            qDebug() << m_dataRecorder->IsRecording() << m_rawdataRecorder->IsRecording();
         }
         else
+        {
             m_dataSource->SetExternalTriggerEnabled(true);
-
+            m_dataSource->SetRecording(false);
+            m_dataSource->PostRecordingCleanUp();
+        }
+        qDebug() << "scan completed";
         if (m_client->IsConnected())
         {
             m_client->SendMessage("scan completed");
         }
+    }
+}
+
+void MainWindow::OnDataSourceMaxFrameReached()
+{
+    if (Global::ptr()->GetScanMode() != Global::Mode3D)
+        return;
+
+    if (!m_bMaxFrameReached)
+    {
+        qDebug() << "Max frame reached";
+        m_bMaxFrameReached = true;
+        StopDataSource(false);
     }
 }
 
@@ -1019,3 +1110,13 @@ void MainWindow::OnDisconnectFileServer()
     m_clientFileTransfer->ClearQueue();
 }
 
+void MainWindow::OnScanRequestedFromClient(bool b2ndAngle)
+{
+    setProperty("request_from_client", true);
+    setProperty("2nd_angle", b2ndAngle);
+    if (!m_dataRecorder->IsRecording() && !m_rawdataRecorder->IsRecording()){
+        OnRecord();
+    }
+    else
+        m_bScanRequestedFromClient = true;
+}
