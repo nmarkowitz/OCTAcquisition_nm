@@ -670,7 +670,7 @@ void MainWindow::OnRecord(bool bManualStart)
         map["SizeX"] = 1;
         map["SizeX2"] = 1;
     }
-    QString prefix = Global::mSettingsGeneral["DatasetFolder"].toString() + "/test";
+    QString prefix = Global::mSettingsGeneral["DatasetFolder"].toString() + "/";
     prefix.replace("/", "\\");
 
     if (prefix != last_prefix)
@@ -682,7 +682,7 @@ void MainWindow::OnRecord(bool bManualStart)
     {
         nNum = 0;
         QStringList filters;
-        filters << "test*.nii";
+        filters << "*.nii";
         QFileInfoList list = QDir(Global::mSettingsGeneral["DatasetFolder"].toString()).entryInfoList(filters, QDir::Files, QDir::Time);
         if (list.size() > 0)
         {
@@ -740,11 +740,12 @@ void MainWindow::OnRecord(bool bManualStart)
 
     UpdateSecondAngleInfo(map);
 
+    QString fn_extra = m_client->property("filename_string").toString();
     if (nDataFormat == 0 || nDataFormat == 2)
     {
         map["RawData"] = false;
-        map["Filename"] = QString("%1_processed_%2.nii").arg(prefix).arg(nNum, 3, 10, QChar('0'));
- //       qDebug() << map["Filename"].toString();
+        map["Filename"] = QString("%1processed_%2%3.nii").arg(prefix).arg(nNum, 3, 10, QChar('0')).arg(fn_extra.isEmpty()?"":("_"+fn_extra));
+        qDebug() << map["Filename"].toString();
         m_dataRecorder->SetDataInfo(map);
         m_dataRecorder->SetStartFrame(m_dataHandler->GetCurrentSourceFrame()+1);
         m_dataRecorder->Start();
@@ -756,7 +757,8 @@ void MainWindow::OnRecord(bool bManualStart)
     if (nDataFormat == 1 || nDataFormat == 2)
     {
         map["RawData"] = true;
-        map["Filename"] = QString("%1_spectral_%2.nii").arg(prefix).arg(nNum, 3, 10, QChar('0'));
+        map["Filename"] = QString("%1spectral_%2%3.nii").arg(prefix).arg(nNum, 3, 10, QChar('0')).arg(fn_extra.isEmpty()?"":("_"+fn_extra));
+        qDebug() << map["Filename"].toString();
         m_rawdataRecorder->SetDataInfo(map);
         m_rawdataRecorder->SetStartFrame(m_dataHandler->GetCurrentSourceFrame()+1);
         m_rawdataRecorder->Start();
@@ -767,6 +769,7 @@ void MainWindow::OnRecord(bool bManualStart)
                 Qt::ConnectionType(Qt::UniqueConnection|Qt::QueuedConnection));
     }
     qDebug() << "**************start " << QDateTime::currentDateTime();
+    m_client->setProperty("filename_string", "");
     m_bRecording = true;
     if (!m_bScanning)
         OnScan(false);

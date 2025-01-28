@@ -34,10 +34,16 @@ void OCTClient::OnConnected()
 void OCTClient::OnTextMessageReceived(const QString& message)
 {
 //    qDebug() << "Message received: " << message;
-    if (message.toLower() == "start oct")
-        emit ScanRequested(false);
-    else if (message.toLower() == "start oct2")  // use 2nd angle
-        emit ScanRequested(true);
+    if (message.toLower().contains("start oct"))
+    {
+        QStringList list = message.toLower().split(' ', Qt::SkipEmptyParts);
+        if (list.size() > 2)
+            setProperty("filename_string", list[2]);
+        else
+            setProperty("filename_string", "");
+
+        emit ScanRequested(list.contains("oct2"));
+    }
 }
 
 void OCTClient::OnError()
