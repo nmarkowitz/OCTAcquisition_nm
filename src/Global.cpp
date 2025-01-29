@@ -87,7 +87,7 @@ void Global::Initialize()
         mSettingsAveraging["AScanAveraging"] = 1;
         mSettingsAveraging["BScanAveraging"] = 1;
         mSettingsAveraging["SpectrumAveraging"] = 1;
-        mSettingsAveraging["Speed"] = 48;
+        mSettingsAveraging["Speed"] = 76;
     }
 
     mSettingsProcessing = s.value("Settings/Processing").toMap();

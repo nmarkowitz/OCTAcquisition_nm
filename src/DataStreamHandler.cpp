@@ -63,6 +63,7 @@ void DataStreamHandler::OnSourceDataAvailable(const qint16 *ptr, int nsize, int 
     if (m_bStopped)
         return;
 
+//    qDebug() << frame_number << m_nMaxFrame << scanId;
     if (m_nFrameTarget > 0 && frame_number > m_nFrameTarget)
         return;
 
@@ -99,7 +100,7 @@ void DataStreamHandler::OnSourceDataAvailable(const qint16 *ptr, int nsize, int 
         emit ProcessingRequested(m_bufferSource.last(), nsize, frame_number, scanId);
     }
 
-    if (frame_number >= m_nMaxFrame)
+    if (frame_number >= m_nMaxFrame-1)
         emit MaxFrameReached();
 }
 

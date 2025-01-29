@@ -688,18 +688,16 @@ void MainWindow::OnRecord(bool bManualStart)
         {
             qDebug() << list[0].fileName();
             bool ok;
-            QStringList strg_list = list[0].baseName().split("_");
-            int n = strg_list.last().toInt(&ok);
-            if (ok && n > 0)
-                nNum = n;
-            else if (strg_list.size() > 1)
+            QStringList strg_list = list[0].baseName().split("_", Qt::SkipEmptyParts);
+            int n;
+            if (strg_list.size() > 1)
             {
-                n = strg_list[strg_list.size()-2].toInt(&ok);
+                n = strg_list[1].toInt(&ok);
                 if (ok && n > 0)
                     nNum = n;
                 else if (strg_list.size() > 2)
                 {
-                    n = strg_list[strg_list.size()-3].toInt(&ok);
+                    n = strg_list[2].toInt(&ok);
                     if (ok && n > 0)
                         nNum = n;
                 }
