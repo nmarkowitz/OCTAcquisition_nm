@@ -70,6 +70,7 @@ void DataSource::Stop()
 void DataSource::Run()
 {
     m_bToStop = false;
+    m_bErrorOccurred = false;
     DoRun();
     DoStop();
     emit Stopped();

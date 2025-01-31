@@ -631,7 +631,6 @@ void MainWindow::DoScan(int nProcessMode, bool autoRecordToCache)
         connect(m_dataHandler, SIGNAL(ProcessedDataReady(const float*,int,int,qlonglong)),
                 m_dataRecorder, SLOT(OnProcessedDataAvailable(const float*,int,int,qlonglong)), Qt::UniqueConnection);
     }
-    setProperty("request_from_client", false);
     m_dataSource->Scan(Global::ptr()->GetScanMode());
     m_bScanning = true;
 }
@@ -976,10 +975,13 @@ void MainWindow::OnRecorderStopped()
         if (nScanMode == Global::Mode3D) // && Global::mSettingsRecording["StopRecordingByVolume"].toBool())
         {
             qDebug() << "volumes to save" << m_nVolumesToSave;
-            m_nVolumesToSave--;
-            if (m_nVolumesToSave > 0)
+            if (!m_client->IsConnected())
             {
-                QTimer::singleShot(0, this, SLOT(OnAutoRecord()));
+                m_nVolumesToSave--;
+                if (m_nVolumesToSave > 0)
+                {
+                    QTimer::singleShot(0, this, SLOT(OnAutoRecord()));
+                }
             }
             else
             {
@@ -1003,6 +1005,17 @@ void MainWindow::OnDataSourceStopped()
     int nScanMode = Global::ptr()->GetScanMode();
     if (nScanMode == Global::Mode3D) // && Global::mSettingsRecording["StopRecordingByVolume"].toBool())
     {
+        if (m_dataSource->GetErrorOccurred())
+        {
+            // error occurred, re-scan current volume"
+            m_nFileNumberCount--;
+            if (property("request_from_client").toBool())
+            {
+                OnScanRequestedFromClient(property("2nd_angle").toBool());
+            }
+            return;
+        }
+
         if (m_nVolumesToSave-1 > 0)
         {
             m_dataSource->SetExternalTriggerEnabled(false);
@@ -1019,6 +1032,7 @@ void MainWindow::OnDataSourceStopped()
             m_client->SendMessage("scan completed");
         }
     }
+    setProperty("request_from_client", false);
 }
 
 void MainWindow::OnDataSourceMaxFrameReached()
@@ -1114,7 +1128,8 @@ void MainWindow::OnScanRequestedFromClient(bool b2ndAngle)
 {
     setProperty("request_from_client", true);
     setProperty("2nd_angle", b2ndAngle);
-    if (!m_dataRecorder->IsRecording() && !m_rawdataRecorder->IsRecording()){
+    if (!m_dataRecorder->IsRecording() && !m_rawdataRecorder->IsRecording())
+    {
         OnRecord();
     }
     else

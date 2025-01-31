@@ -82,6 +82,11 @@ public:
         return m_bOutputCombinedOnly;
     }
 
+    bool GetErrorOccurred()
+    {
+        return m_bErrorOccurred;
+    }
+
 signals:
 //    void DataAvailable(const qint16* data, int nsize, int frame_number);
     void DataAvailable(const qint16* data, int nsize, int frame_number, qlonglong scan_id = 0);
@@ -176,6 +181,7 @@ protected:
     bool    m_bOutputCombinedOnly;
 
     bool    m_bRecording;
+    bool    m_bErrorOccurred;
 
     qlonglong   m_nScanId;
 };
