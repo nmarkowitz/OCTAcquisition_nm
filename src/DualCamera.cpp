@@ -881,7 +881,11 @@ void DualCamera::DoRun()
         if (m_bActiveSource[0])
             errChk(imgSessionExamineBuffer2 (Sid0, BufNum0, &currBufNum0, (void **)&bufAddr0));
         if ((counter != currBufNum0 && currBufNum0 != 0) || (counter != currBufNum1 && currBufNum1 != 0))
-            qDebug() << counter << currBufNum0 << currBufNum1;
+        {
+            qDebug() << "overwritten buffer" << counter << currBufNum0;
+            m_bErrorOccurred = true;
+            break;
+        }
         //        //if(currBufNum1 - BufNum1)
         //        printf("BufNum0: %d; currBufNum0: %d; currBufNum1: %d bufAddr0: %x bufAddr1 %x\n",BufNum0, currBufNum0, currBufNum1, bufAddr0, bufAddr1); fflush(0);
 
