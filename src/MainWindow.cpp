@@ -1005,7 +1005,7 @@ void MainWindow::OnDataSourceStopped()
     {
         if (m_client->IsConnected())
         {
-            m_dataSource->SetExternalTriggerEnabled(false);
+            m_dataSource->SetExternalTriggerEnabled(true);
             m_client->SendMessage("scan completed");
         }
         else
