@@ -557,6 +557,7 @@ void MainWindow::OnSliceNumberChanged(int nSlice)
 
 void MainWindow::OnScan(bool autoRecordToCache)
 {
+    m_dataSource->setProperty("ignore_overwrite", !m_client->IsConnected());
     DoScan(DataProcessor::PM_Scan, autoRecordToCache);
 }
 
@@ -1016,17 +1017,14 @@ void MainWindow::OnDataSourceStopped()
             m_dataSource->SetRecording(false);
             m_dataSource->PostRecordingCleanUp();
         }
-        if (m_dataSource->GetErrorOccurred())
+        if (m_dataSource->GetErrorOccurred() && m_client->IsConnected())
         {
             // error occurred, re-scan current volume"
             StopRecorder(false);
-            if (m_client->IsConnected())
-            {
-                qDebug() << "repeating last scan";
-                m_nFileNumberCount--;
-                QTimer::singleShot(3000, this, SLOT(RepeatLastScan()));
-                return;
-            }
+            qDebug() << "repeating last scan";
+            m_nFileNumberCount--;
+            QTimer::singleShot(3000, this, SLOT(RepeatLastScan()));
+            return;
         }
         qDebug() << "scan completed";
         if (m_client->IsConnected())
