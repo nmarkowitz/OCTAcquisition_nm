@@ -13,7 +13,7 @@
 #define errChk(fCall) if (error = (fCall), error < 0) {goto Error;} else
 
 // number of buffers used in the ring
-#define NUM_RING_BUFFERS 512
+#define NUM_RING_BUFFERS 1024
 
 //define if DAQ is installed
 #define DAQ_INSTALLED     1
@@ -254,7 +254,7 @@ void DualCamera::DoStartUp()
         m_prevOpt.aline_total = A_line_total;
         m_prevOpt.bline_total = B_line_total;
     }
-    qDebug() << "reallocating buffer" << et.elapsed();
+    qDebug() << "Time taken to reallocate data buffer" << et.elapsed();
 
     //    ReallocateBuffers();    // safer to call it here
 
@@ -270,7 +270,6 @@ void DualCamera::DoStartUp()
     int A_line_actual, nx, ny, nxa;
     int A_line_extra = m_nALineExtra, B_line_extra = m_nBLineExtra;
     unsigned int skippedBuffers[NUM_RING_BUFFERS] = {0};
-
 
     // reset ToStop flag
     m_bToStop = false;
@@ -551,8 +550,6 @@ void DualCamera::DoStartUp()
     //    if (!m_buffer)
     //        m_buffer = new Int16[m_nZSize*A_line*(IsDualSourceOn()?2:1)];
 
-    QElapsedTimer et2;
-    et2.start();
     if (m_bActiveSource[0])
     {
         if (Iid0 == 0)
@@ -607,6 +604,8 @@ void DualCamera::DoStartUp()
 
         if (!m_prevOpt.active_source0)
         {
+            QElapsedTimer et;
+            et.start();
             // create a buffer list with one element
             errChk(imgCreateBufList(NUM_RING_BUFFERS, &Bid0));
 
@@ -633,6 +632,7 @@ void DualCamera::DoStartUp()
 
             // lock down the buffers contained in the buffer list
             errChk(imgMemLock(Bid0));
+            qDebug() << "Time taken to create ring buffer0" << et.elapsed();
         }
 
         // Tell the acquisition to use a line trigger, which should be derived from the scaled encoder signal.
@@ -714,6 +714,8 @@ void DualCamera::DoStartUp()
         }
         if (!m_prevOpt.active_source1)
         {
+            QElapsedTimer et;
+            et.start();
             // create a buffer list with one element
             errChk(imgCreateBufList(NUM_RING_BUFFERS, &Bid1));
 
@@ -741,6 +743,7 @@ void DualCamera::DoStartUp()
 
             // lock down the buffers contained in the buffer list
             errChk(imgMemLock(Bid1));
+            qDebug() << "Time taken to create ring buffer1" << et.elapsed();
         }
 
         // Tell the acquisition to use a line trigger, which should be derived from the scaled encoder signal.
@@ -768,7 +771,7 @@ void DualCamera::DoStartUp()
         m_prevOpt.active_source1 = true;
     }
 
-    qDebug() << "create buffer" << et2.elapsed();
+    qDebug() << "Time taken to start up" << et.elapsed();
 
 //}
 

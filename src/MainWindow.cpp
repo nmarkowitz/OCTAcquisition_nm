@@ -1006,7 +1006,6 @@ void MainWindow::OnDataSourceStopped()
         if (m_nVolumesToSave-1 > 0)
         {
             m_dataSource->SetExternalTriggerEnabled(false);
-            qDebug() << m_dataRecorder->IsRecording() << m_rawdataRecorder->IsRecording();
         }
         else
         {
