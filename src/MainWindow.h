@@ -105,6 +105,7 @@ protected slots:
         m_nFileNumberCount = -1;
     }
     void OnScanRequestedFromClient(bool b2ndAngle = false);
+    void RepeatLastScan();
 
 private:
     bool UpdateScanInfo(const QVariantMap& info);

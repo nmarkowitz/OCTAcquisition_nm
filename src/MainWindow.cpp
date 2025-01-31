@@ -737,7 +737,9 @@ void MainWindow::OnRecord(bool bManualStart)
 
     UpdateSecondAngleInfo(map);
 
-    QString fn_extra = m_client->property("filename_string").toString();
+    QString fn_extra;
+    if (m_client->IsConnected())
+        fn_extra = m_client->property("filename_string").toString();
     if (nDataFormat == 0 || nDataFormat == 2)
     {
         map["RawData"] = false;
@@ -766,7 +768,6 @@ void MainWindow::OnRecord(bool bManualStart)
                 Qt::ConnectionType(Qt::UniqueConnection|Qt::QueuedConnection));
     }
     qDebug() << "**************start " << QDateTime::currentDateTime();
-    m_client->setProperty("filename_string", "");
     m_bRecording = true;
     if (!m_bScanning)
         OnScan(false);
@@ -1005,17 +1006,6 @@ void MainWindow::OnDataSourceStopped()
     int nScanMode = Global::ptr()->GetScanMode();
     if (nScanMode == Global::Mode3D) // && Global::mSettingsRecording["StopRecordingByVolume"].toBool())
     {
-        if (m_dataSource->GetErrorOccurred())
-        {
-            // error occurred, re-scan current volume"
-            m_nFileNumberCount--;
-            if (property("request_from_client").toBool())
-            {
-                OnScanRequestedFromClient(property("2nd_angle").toBool());
-            }
-            return;
-        }
-
         if (m_nVolumesToSave-1 > 0)
         {
             m_dataSource->SetExternalTriggerEnabled(false);
@@ -1026,13 +1016,24 @@ void MainWindow::OnDataSourceStopped()
             m_dataSource->SetRecording(false);
             m_dataSource->PostRecordingCleanUp();
         }
+        if (m_dataSource->GetErrorOccurred())
+        {
+            // error occurred, re-scan current volume"
+            StopRecorder(false);
+            if (m_client->IsConnected())
+            {
+                qDebug() << "repeating last scan";
+                m_nFileNumberCount--;
+                QTimer::singleShot(3000, this, SLOT(RepeatLastScan()));
+                return;
+            }
+        }
         qDebug() << "scan completed";
         if (m_client->IsConnected())
         {
-            m_client->SendMessage("scan completed");
+           m_client->SendMessage("scan completed");
         }
     }
-    setProperty("request_from_client", false);
 }
 
 void MainWindow::OnDataSourceMaxFrameReached()
@@ -1134,4 +1135,9 @@ void MainWindow::OnScanRequestedFromClient(bool b2ndAngle)
     }
     else
         m_bScanRequestedFromClient = true;
+}
+
+void MainWindow::RepeatLastScan()
+{
+    OnScanRequestedFromClient(property("2nd_angle").toBool());
 }
