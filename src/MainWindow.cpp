@@ -1003,25 +1003,21 @@ void MainWindow::OnDataSourceStopped()
     int nScanMode = Global::ptr()->GetScanMode();
     if (nScanMode == Global::Mode3D) // && Global::mSettingsRecording["StopRecordingByVolume"].toBool())
     {
-        if (m_client->IsConnected())
+        if (m_nVolumesToSave-1 > 0)
         {
             m_dataSource->SetExternalTriggerEnabled(false);
-            m_client->SendMessage("scan completed");
         }
         else
         {
-            if (m_nVolumesToSave-1 > 0)
-            {
-                m_dataSource->SetExternalTriggerEnabled(false);
-            }
-            else
-            {
-                m_dataSource->SetExternalTriggerEnabled(true);
-                m_dataSource->SetRecording(false);
-                m_dataSource->PostRecordingCleanUp();
-            }
+            m_dataSource->SetExternalTriggerEnabled(true);
+            m_dataSource->SetRecording(false);
+            m_dataSource->PostRecordingCleanUp();
         }
         qDebug() << "scan completed";
+        if (m_client->IsConnected())
+        {
+            m_client->SendMessage("scan completed");
+        }
     }
 }
 
@@ -1119,7 +1115,7 @@ void MainWindow::OnScanRequestedFromClient(bool b2ndAngle)
     setProperty("request_from_client", true);
     setProperty("2nd_angle", b2ndAngle);
     if (!m_dataRecorder->IsRecording() && !m_rawdataRecorder->IsRecording()){
-        OnAutoRecord();
+        OnRecord();
     }
     else
         m_bScanRequestedFromClient = true;
