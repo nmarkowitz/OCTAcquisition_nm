@@ -7,7 +7,7 @@
     <x>0</x>
     <y>0</y>
     <width>324</width>
-    <height>76</height>
+    <height>82</height>
    </rect>
   </property>
   <property name="windowTitle">
@@ -50,6 +50,11 @@
      <item>
       <property name="text">
        <string>Dual Camera</string>
+      </property>
+     </item>
+     <item>
+      <property name="text">
+       <string>Dual Camera Monkey</string>
       </property>
      </item>
      <item>

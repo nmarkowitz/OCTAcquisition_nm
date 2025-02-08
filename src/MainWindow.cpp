@@ -28,6 +28,7 @@
 #include "VolumeReader.h"
 #include "DataSourceSimulatorDual.h"
 #include "DualCamera.h"
+#include "DualCameraMonkey.h"
 #include "PanelFocusDepth.h"
 #include "WindowMapView.h"
 #include "Telesto2.h"
@@ -270,6 +271,8 @@ void MainWindow::OnDataSourceChanged(const QString &name)
             m_mapDataSources[lowername] = new ImaqConnector2;
         else if (lowername == "dual camera simulator")
             m_mapDataSources[lowername] = new DataSourceSimulatorDual;
+        else if (lowername == "dual camera monkey")
+            m_mapDataSources[lowername] = new DualCameraMonkey;
         else if (lowername == "dual camera")
             m_mapDataSources[lowername] = new DualCamera;
         else if (lowername == "telesto2")
@@ -889,7 +892,8 @@ bool MainWindow::UpdateScanInfo(const QVariantMap& info_in)
     info["OutputCombinedOnly"] = m_dataSource->GetOutputCombinedOnly();
     info["SecondCamera"] = m_dataSource->IsSourceOn(1);
     if (qobject_cast<Telesto2*>(m_dataSource) ||
-        qobject_cast<DualCamera*>(m_dataSource))
+        qobject_cast<DualCamera*>(m_dataSource) ||
+        qobject_cast<DualCameraMonkey*>(m_dataSource))
         info["SourceType"] = 1;
     else
         info["SourceType"] = 0;

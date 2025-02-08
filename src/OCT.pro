@@ -46,6 +46,7 @@ SOURCES += main.cpp\
     PanelDataSource.cpp \
     DataSourceSimulatorDual.cpp \
     DualCamera.cpp \
+    DualCameraMonkey.cpp \
     PanelFocusDepth.cpp \
     vtkRGBAColorTransferFunction.cxx \
     WidgetPhaseView.cpp \
@@ -94,6 +95,7 @@ HEADERS  += MainWindow.h \
     PanelDataSource.h \
     DataSourceSimulatorDual.h \
     DualCamera.h \
+    DualCameraMonkey.h \
     PanelFocusDepth.h \
     vtkRGBAColorTransferFunction.h \
     WidgetPhaseView.h \
