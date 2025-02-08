@@ -744,7 +744,7 @@ void MainWindow::OnRecord(bool bManualStart)
     if (nDataFormat == 0 || nDataFormat == 2)
     {
         map["RawData"] = false;
-        map["Filename"] = QString("%1processed_%2%3.nii").arg(prefix).arg(nNum, 3, 10, QChar('0')).arg(fn_extra.isEmpty()?"":("_"+fn_extra));
+        map["Filename"] = QString("%1%2processed_%3.nii").arg(prefix).arg(fn_extra.isEmpty()?"":(fn_extra)+"_").arg(nNum, 4, 10, QChar('0'));
         qDebug() << map["Filename"].toString();
         m_dataRecorder->SetDataInfo(map);
         m_dataRecorder->SetStartFrame(m_dataHandler->GetCurrentSourceFrame()+1);
@@ -757,7 +757,7 @@ void MainWindow::OnRecord(bool bManualStart)
     if (nDataFormat == 1 || nDataFormat == 2)
     {
         map["RawData"] = true;
-        map["Filename"] = QString("%1spectral_%2%3.nii").arg(prefix).arg(nNum, 3, 10, QChar('0')).arg(fn_extra.isEmpty()?"":("_"+fn_extra));
+        map["Filename"] = QString("%1%2spectral_%3.nii").arg(prefix).arg(fn_extra.isEmpty()?"":(fn_extra)+"_").arg(nNum, 4, 10, QChar('0'));
         qDebug() << map["Filename"].toString();
         m_rawdataRecorder->SetDataInfo(map);
         m_rawdataRecorder->SetStartFrame(m_dataHandler->GetCurrentSourceFrame()+1);
