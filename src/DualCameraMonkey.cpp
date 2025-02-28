@@ -6,12 +6,13 @@
 #include "niimaq.h"
 #include "Global.h"
 #include <QThread>
+#include <QElapsedTimer>
 
 // Uncomment this define if TELESTO2-specific code is needed
 // #define TELESTO2
 
 // Macro for error checking NI functions; if an error occurs, jump to the Error label.
-#define errChk(fCall) if (error = (fCall), error < 0) { goto Error; } else
+#define errChk(funcCall) if (error = (funcCall), error < 0) { goto Error; } else
 
 // Number of buffers used in the ring buffer for image acquisition.
 #define NUM_RING_BUFFERS 1024
@@ -25,7 +26,7 @@
 #endif
 
 // Macro for error checking DAQmx functions; if a DAQmx error occurs, jump to the Error label.
-#define DAQmxErrChk(functionCall) if (DAQmxFailed(error = (functionCall))) goto Error; else
+#define DAQmxErrChk(funcCall) if (DAQmxFailed(error = (funcCall))) goto Error; else
 
 // Global static variables used by the application.
 static int cn = 0;
@@ -87,6 +88,84 @@ static int32 GetTerminalNameWithDevPrefix(TaskHandle taskHandle, const char term
 
 // Callback for when a DAQ task is done.
 int32 CVICALLBACK DoneCallback5(TaskHandle taskHandle, int32 status, void *callbackData);
+
+/////////////////////////////////////////////////////////////////////////////
+// Helper Functions (modularized sections)
+/////////////////////////////////////////////////////////////////////////////
+
+//---------------------------------------------------------------------
+// InitializeCamera: Sets up NI interface, session, and attributes for a camera.
+// This function is used for both camera 0 and camera 1.
+//---------------------------------------------------------------------
+static int InitializeCamera(const char *intfName, SESSION_ID &session, INTERFACE_ID &iface,
+                            int acqWidth, int acqHeight, unsigned int &localBitsPerPixel,
+                            unsigned int &localPlotFlag)
+{
+    int error = 0;
+    // Open the NI interface and session.
+    errChk(imgInterfaceOpen(intfName, &iface));
+    errChk(imgSessionOpen(iface, &session));
+
+    // Set the ROI attributes.
+    errChk(imgSetAttribute2(session, IMG_ATTR_ROI_WIDTH, acqWidth));
+    errChk(imgSetAttribute2(session, IMG_ATTR_ROI_HEIGHT, acqHeight));
+    errChk(imgSetAttribute2(session, IMG_ATTR_ROWPIXELS, acqWidth));
+
+    // Retrieve the pixel depth and set the plot flag accordingly.
+    errChk(imgGetAttribute(session, IMG_ATTR_BITSPERPIXEL, &localBitsPerPixel));
+    switch(localBitsPerPixel)
+    {
+    case 10:
+        localPlotFlag = IMGPLOT_MONO_10;
+        break;
+    case 12:
+        localPlotFlag = IMGPLOT_MONO_12;
+        break;
+    case 14:
+        localPlotFlag = IMGPLOT_MONO_14;
+        break;
+    case 16:
+        localPlotFlag = IMGPLOT_MONO_16;
+        break;
+    case 24:
+    case 32:
+        localPlotFlag = IMGPLOT_COLOR_RGB32;
+        break;
+    default:
+        localPlotFlag = IMGPLOT_MONO_8;
+        break;
+    }
+
+Error:
+    return error;
+}
+
+//---------------------------------------------------------------------
+// CreateRingBuffer: Creates a ring buffer list for a given camera session.
+//---------------------------------------------------------------------
+static int CreateRingBuffer(SESSION_ID session, BUFLIST_ID &bufList, Int16 *buffers[],
+                            int bufSize)
+{
+    int error = 0;
+    unsigned int bytesPerPixel = 0;
+    unsigned int bufferCommand = 0;
+
+    errChk(imgCreateBufList(NUM_RING_BUFFERS, &bufList));
+    errChk(imgGetAttribute(session, IMG_ATTR_BYTESPERPIXEL, &bytesPerPixel));
+
+    for (int i = 0; i < NUM_RING_BUFFERS; i++)
+    {
+        errChk(imgCreateBuffer(session, IMG_HOST_FRAME, bufSize, (void **)&buffers[i]));
+        errChk(imgSetBufferElement2(bufList, i, IMG_BUFF_ADDRESS, buffers[i]));
+        errChk(imgSetBufferElement2(bufList, i, IMG_BUFF_SIZE, bufSize));
+        bufferCommand = (i == (NUM_RING_BUFFERS - 1)) ? IMG_CMD_LOOP : IMG_CMD_NEXT;
+        errChk(imgSetBufferElement2(bufList, i, IMG_BUFF_COMMAND, bufferCommand));
+    }
+    errChk(imgMemLock(bufList));
+
+Error:
+    return error;
+}
 
 /////////////////////////////////////////////////////////////////////////////
 // DualCameraMonkey Member Functions
@@ -151,10 +230,10 @@ QString DualCameraMonkey::GetErrorMessage()
 {
     if (m_nErrorCode < 0)
     {
-        Int8 ErrorMessage[256];
-        memset(ErrorMessage, 0x00, sizeof(ErrorMessage));
-        imgShowError(m_nErrorCode, ErrorMessage);
-        return QString((char*)ErrorMessage);
+        Int8 errorMessage[256];
+        memset(errorMessage, 0x00, sizeof(errorMessage));
+        imgShowError(m_nErrorCode, errorMessage);
+        return QString((char*)errorMessage);
     }
     else
         return "";
@@ -244,7 +323,7 @@ bool DualCameraMonkey::SetScanInfo(const QVariantMap &info)
 
     if (Max_VX > 9.9 || Max_VY > 9.9 || Min_VX < -9.9 || Min_VY < -9.9)
     {
-        emit Error("Voltage will be over 9.99 because offset was set too large.");
+        emit Error("Voltage will be over 9.9 because offset was set too large.");
         return false;
     }
     qDebug() << Max_VX << Min_VX << Max_VY << Min_VY << A_line << A_line_total;
@@ -475,54 +554,16 @@ void DualCameraMonkey::DoStartUp()
     bytesPerPixel = sizeof(Int16);
     m_bufAddrSize = AcqWinWidth * AcqWinHeight * bytesPerPixel;
 
+    //--- Initialize Camera 0 ---
     if (m_bActiveSource[0])
     {
-        if (Iid0 == 0)
-            errChk(imgInterfaceOpen(intfName0, &Iid0));
-        errChk(imgSessionOpen(Iid0, &Sid0));
-        errChk(imgSetAttribute2(Sid0, IMG_ATTR_ROI_WIDTH, AcqWinWidth));
-        errChk(imgSetAttribute2(Sid0, IMG_ATTR_ROI_HEIGHT, AcqWinHeight));
-        errChk(imgSetAttribute2(Sid0, IMG_ATTR_ROWPIXELS, AcqWinWidth));
-        errChk(imgGetAttribute(Sid0, IMG_ATTR_BITSPERPIXEL, &bitsPerPixel));
-        switch(bitsPerPixel)
-        {
-        case 10:
-            plotFlag = IMGPLOT_MONO_10;
-            break;
-        case 12:
-            plotFlag = IMGPLOT_MONO_12;
-            break;
-        case 14:
-            plotFlag = IMGPLOT_MONO_14;
-            break;
-        case 16:
-            plotFlag = IMGPLOT_MONO_16;
-            break;
-        case 24:
-        case 32:
-            plotFlag = IMGPLOT_COLOR_RGB32;
-            break;
-        default:
-            plotFlag = IMGPLOT_MONO_8;
-            break;
-        }
-
+        errChk(InitializeCamera(intfName0, Sid0, Iid0, AcqWinWidth, AcqWinHeight, bitsPerPixel, plotFlag));
         if (!m_prevOpt.active_source0)
         {
-            QElapsedTimer et;
-            et.start();
-            errChk(imgCreateBufList(NUM_RING_BUFFERS, &Bid0));
-            errChk(imgGetAttribute(Sid0, IMG_ATTR_BYTESPERPIXEL, &bytesPerPixel));
-            for (i = 0; i < NUM_RING_BUFFERS; i++)
-            {
-                errChk(imgCreateBuffer(Sid0, IMG_HOST_FRAME, m_bufAddrSize, (void **)&ImaqBuffers0[i]));
-                errChk(imgSetBufferElement2(Bid0, i, IMG_BUFF_ADDRESS, ImaqBuffers0[i]));
-                errChk(imgSetBufferElement2(Bid0, i, IMG_BUFF_SIZE, m_bufAddrSize));
-                bufCmd = (i == (NUM_RING_BUFFERS - 1)) ? IMG_CMD_LOOP : IMG_CMD_NEXT;
-                errChk(imgSetBufferElement2(Bid0, i, IMG_BUFF_COMMAND, bufCmd));
-            }
-            errChk(imgMemLock(Bid0));
-            qDebug() << "Time taken to create ring buffer0:" << et.elapsed();
+            QElapsedTimer timer2;
+            timer2.start();
+            errChk(CreateRingBuffer(Sid0, Bid0, ImaqBuffers0, m_bufAddrSize));
+            qDebug() << "Time taken to create ring buffer0:" << timer2.elapsed();
         }
 #if EXTERNAL_TRIGGER == 1
         errChk(imgSessionLineTrigSource2(Sid0, IMG_SIGNAL_EXTERNAL, 0, IMG_TRIG_POLAR_ACTIVEH, 0));
@@ -531,53 +572,16 @@ void DualCameraMonkey::DoStartUp()
         m_prevOpt.active_source0 = true;
     }
 
+    //--- Initialize Camera 1 ---
     if (m_bActiveSource[1])
     {
-        if (Iid1 == 0)
-            errChk(imgInterfaceOpen(intfName1, &Iid1));
-        errChk(imgSessionOpen(Iid1, &Sid1));
-        errChk(imgSetAttribute2(Sid1, IMG_ATTR_ROI_WIDTH, AcqWinWidth));
-        errChk(imgSetAttribute2(Sid1, IMG_ATTR_ROI_HEIGHT, AcqWinHeight));
-        errChk(imgSetAttribute2(Sid1, IMG_ATTR_ROWPIXELS, AcqWinWidth));
-        errChk(imgGetAttribute(Sid1, IMG_ATTR_BITSPERPIXEL, &bitsPerPixel));
-        switch(bitsPerPixel)
-        {
-        case 10:
-            plotFlag = IMGPLOT_MONO_10;
-            break;
-        case 12:
-            plotFlag = IMGPLOT_MONO_12;
-            break;
-        case 14:
-            plotFlag = IMGPLOT_MONO_14;
-            break;
-        case 16:
-            plotFlag = IMGPLOT_MONO_16;
-            break;
-        case 24:
-        case 32:
-            plotFlag = IMGPLOT_COLOR_RGB32;
-            break;
-        default:
-            plotFlag = IMGPLOT_MONO_8;
-            break;
-        }
+        errChk(InitializeCamera(intfName1, Sid1, Iid1, AcqWinWidth, AcqWinHeight, bitsPerPixel, plotFlag));
         if (!m_prevOpt.active_source1)
         {
-            QElapsedTimer et;
-            et.start();
-            errChk(imgCreateBufList(NUM_RING_BUFFERS, &Bid1));
-            errChk(imgGetAttribute(Sid1, IMG_ATTR_BYTESPERPIXEL, &bytesPerPixel));
-            for (i = 0; i < NUM_RING_BUFFERS; i++)
-            {
-                errChk(imgCreateBuffer(Sid1, IMG_HOST_FRAME, m_bufAddrSize, (void **)&ImaqBuffers1[i]));
-                errChk(imgSetBufferElement2(Bid1, i, IMG_BUFF_ADDRESS, ImaqBuffers1[i]));
-                errChk(imgSetBufferElement2(Bid1, i, IMG_BUFF_SIZE, m_bufAddrSize));
-                bufCmd = (i == (NUM_RING_BUFFERS - 1)) ? IMG_CMD_LOOP : IMG_CMD_NEXT;
-                errChk(imgSetBufferElement2(Bid1, i, IMG_BUFF_COMMAND, bufCmd));
-            }
-            errChk(imgMemLock(Bid1));
-            qDebug() << "Time taken to create ring buffer1:" << et.elapsed();
+            QElapsedTimer timer3;
+            timer3.start();
+            errChk(CreateRingBuffer(Sid1, Bid1, ImaqBuffers1, m_bufAddrSize));
+            qDebug() << "Time taken to create ring buffer1:" << timer3.elapsed();
         }
 #if EXTERNAL_TRIGGER == 1
         errChk(imgSessionLineTrigSource2(Sid1, IMG_SIGNAL_EXTERNAL, 0, IMG_TRIG_POLAR_ACTIVEH, 0));
@@ -593,7 +597,6 @@ Error:
     {
         QString msg = "Error occured while starting up. ";
         DisposeCameraBuffer();
-
 #if DAQ_INSTALLED == 1
         if (DAQmxFailed(error))
         {
@@ -818,8 +821,8 @@ void DualCameraMonkey::DoStop()
 //---------------------------------------------------------------------
 void DualCameraMonkey::DisposeCameraBuffer()
 {
-    QElapsedTimer et;
-    et.start();
+    QElapsedTimer timer;
+    timer.start();
     if (m_bActiveSource[0])
     {
         if (Bid0 != 0)
@@ -855,7 +858,7 @@ void DualCameraMonkey::DisposeCameraBuffer()
     m_prevOpt.active_source0 = false;
     m_prevOpt.active_source1 = false;
     m_bRecording = false;
-    qDebug() << "dispose buffer" << et.elapsed();
+    qDebug() << "dispose buffer" << timer.elapsed();
 }
 
 //---------------------------------------------------------------------
