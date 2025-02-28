@@ -14,6 +14,7 @@ TEMPLATE = app
 include( qtsingleapplication/qtsingleapplication.pri )
 
 SOURCES += main.cpp\
+    ImageProcessor.cpp \
         MainWindow.cpp \
     WidgetToolBox.cpp \
     PanelScanPattern.cpp \
@@ -63,6 +64,7 @@ SOURCES += main.cpp\
     SurfaceFind2.cpp
 
 HEADERS  += MainWindow.h \
+    ImageProcessor.h \
     WidgetToolBox.h \
     PanelScanPattern.h \
     PanelAveraging.h \
@@ -132,7 +134,8 @@ RESOURCES += \
     OCT.qrc
 
 
-LIBS += -L"E:/src/OCTAcquisition/sw/NI/C/lib64/msvc" \
+LIBS += -L"C:\Program Files\Teledyne DALSA\Sapera\Lib\Win64" \
+        -L"E:/src/OCTAcquisition/sw/NI/C/lib64/msvc" \
         -L"e:\src\OCTAcquisition\sw\vtk5.10.1_x64\lib\vtk-5.10" -L"e:\src\OCTAcquisition\sw\nifti2.0.0_x64\lib" \
         -L"e:\src\OCTAcquisition\sw\zlib_x64\lib"  -L"e:\src\OCTAcquisition\sw\fftw3_x64"
 INCLUDEPATH += "QVTKWidget" "e:\src\OCTAcquisition\sw\vtk5.10.1_x64\include\vtk-5.10" \
@@ -141,6 +144,8 @@ INCLUDEPATH += "QVTKWidget" "e:\src\OCTAcquisition\sw\vtk5.10.1_x64\include\vtk-
 #INCLUDEPATH += "C:/Program Files (x86)/National Instruments/Shared/ExternalCompilerSupport/C/include"
 INCLUDEPATH += "E:\src\OCTAcquisition\sw\NI\C\Include"
 INCLUDEPATH += "E:\src\OCTAcquisition\sw\vtk5.10.1_x64\bin"
+INCLUDEPATH += "C:\Program Files\Teledyne DALSA\Sapera\Classes\Basic"
+INCLUDEPATH += "C:\Program Files\Teledyne DALSA\Sapera\Include"
 
 
 #INCLUDEPATH += "C:/Program Files (x86)/National Instruments/NI-DAQ/DAQmx ANSI C Dev/include/"
@@ -153,4 +158,4 @@ LIBS += -lNIDAQmx -limaq -lvtkverdict -lvtkGraphics -lvtkmetaio -lvtkpng -lvtkzl
     -lvtksqlite -lvtkImaging -lvtkFiltering -lvtkCommon -lvtksys \
     -lvtkGenericFiltering -lvtkexoIIc -lvtkNetCDF -lvtkVolumeRendering \
     -lvtkRendering -lvtkftgl -lvtkWidgets -lvtkHybrid -lvtkIO -lvtkDICOMParser \
-    -llibfftw3f-3 -lniftiio -lznz -lzlib #/NODEFAULTLIB:LIBCMT
+    -llibfftw3f-3 -lniftiio -lznz -lzlib -lSapClassBasic #/NODEFAULTLIB:LIBCMT
