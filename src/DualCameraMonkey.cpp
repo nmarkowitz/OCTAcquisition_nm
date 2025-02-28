@@ -25,15 +25,14 @@
 #endif
 
 // Macro for error checking DAQmx functions; if a DAQmx error occurs, jump to the Error label.
-#define DAQmxErrChk(functionCall) if( DAQmxFailed(error = (functionCall)) ) goto Error; else
+#define DAQmxErrChk(functionCall) if (DAQmxFailed(error = (functionCall))) goto Error; else
 
-// Global static variables used by the application
-
+// Global static variables used by the application.
 static int cn = 0;
 static int A_line = 512;           // Number of pixels in one line of acquisition (width)
-static int B_line = 512;           // Number of lines (height) for a single image (if applicable)
+static int B_line = 512;           // Number of lines for a single image (height)
 
-static int A_line_total, B_line_total; // Total pixels including extra lines
+static int A_line_total, B_line_total;  // Total pixels including extra lines
 
 // Maximum and minimum voltage values (for display or calibration)
 static double Max_VX = 5;
@@ -47,7 +46,7 @@ static double Min_V_survey = -3;
 static int Line_survey = 200;
 
 // DAQ globals (for NI DAQmx tasks)
-static TaskHandle gMasterAOtaskHandle = 0, gSlaveChtaskHandle = 0, gSlaveChtaskHandle2 = 0, DOHandle4SLD = 0; // DO channel added by BL
+static TaskHandle gMasterAOtaskHandle = 0, gSlaveChtaskHandle = 0, gSlaveChtaskHandle2 = 0, DOHandle4SLD = 0;
 
 // NI Imaq globals
 static SESSION_ID Sid0 = 0, Sid1 = 0;
@@ -64,32 +63,34 @@ static Int32 CanvasLeft = 10;       // Left position of the display area
 static Int32 AcqWinWidth;           // Acquisition window width
 static Int32 AcqWinHeight;          // Acquisition window height
 
-// Buffer numbers used during acquisition
+// Buffer numbers used during acquisition.
 static uInt32 BufNum0, BufNum1;
 static unsigned int plotFlag;      // Plot flag determining image display mode
 static unsigned int scan2D_Y = 1;    // 2D scanning flag
 static float64 *data = NULL;         // Data buffer pointer for image data
 
-// Timing and stimulation parameters
+// Timing and stimulation parameters.
 static float64 initialDelay = 1;
 static float64 highTime = 0.0002;
 static float64 lowTime = 0.33 - highTime;
-static int Stim_FREQ = 10000;       // Stimulation frequency (Hz) max rate 141000
-static float64 Stim_Duration = 3;   // Duration of stimulation in seconds
+static int Stim_FREQ = 10000;       // Stimulation frequency (Hz); fast camera, max rate 141000
+static float64 Stim_Duration = 3;   // Duration of stimulation (seconds)
 static int N_Stim = round(Stim_Duration / Stim_FREQ);
 static int N_high = round(highTime * Stim_FREQ);
 static int N_low = round(lowTime * Stim_FREQ);
 static int N_cycle = N_high + N_low;
 static float64 *data2 = NULL;       // Stimulation data buffer
 
-// Forward declaration of utility functions
-
+// Forward declaration of utility functions.
 // Retrieves the terminal name with device prefix (for DAQ triggering)
 static int32 GetTerminalNameWithDevPrefix(TaskHandle taskHandle, const char terminalName[], char triggerName[]);
 
-// Callback for when a DAQ task is done (not used in all configurations)
+// Callback for when a DAQ task is done.
 int32 CVICALLBACK DoneCallback5(TaskHandle taskHandle, int32 status, void *callbackData);
 
+/////////////////////////////////////////////////////////////////////////////
+// DualCameraMonkey Member Functions
+/////////////////////////////////////////////////////////////////////////////
 
 //---------------------------------------------------------------------
 // Constructor: Initializes DualCameraMonkey instance with default parameters.
@@ -297,11 +298,11 @@ void DualCameraMonkey::DoStartUp()
     // Reset the stop flag before starting acquisition.
     m_bToStop = false;
 
-    // Survey mirror scan sequence for phase correction.
+    // If phase correction is enabled, perform the survey mirror scan sequence.
     if (m_bPhaseCorrection)
     {
         A_line_actual = A_line / 2;
-        // Scan Y from bottom to top; X remains fixed at 0.
+        // Scan Y from bottom to top; X remains fixed.
         for (j = 0; j < A_line_actual; j++)
         {
             data[nAO * j] = 0;
@@ -313,7 +314,7 @@ void DualCameraMonkey::DoStartUp()
             data[A_line + nAO * j] = (double)j / ((double)A_line_extra - 1.0) * Min_VX;
             data[A_line + nAO * j + 1] = Max_VY + (double)j / ((double)A_line_extra - 1.0) * Min_VY;
         }
-        // Scan X from left to right; Y remains fixed at 0.
+        // Scan X from left to right; Y remains fixed.
         for (j = 0; j < A_line_actual; j++)
         {
             data[A_line_total + nAO * j] = Min_VX + (double)j / ((double)A_line_actual - 1.0) * (Max_VX - Min_VX);
@@ -328,7 +329,7 @@ void DualCameraMonkey::DoStartUp()
     }
     else if (m_nBScanRepeats > 1)
     {
-        // For multiple B-scan repeats, calculate the appropriate pixel values.
+        // For multiple B-scan repeats.
         int A_line_total_actual, A_line_extra_actual;
         A_line_actual = A_line;
         A_line_total_actual = A_line_total;
@@ -358,7 +359,7 @@ void DualCameraMonkey::DoStartUp()
     }
     else if (m_nAScanRepeats > 1)
     {
-        // For multiple A-scan repeats, average the values.
+        // For multiple A-scan repeats.
         int flow_avg = m_nAScanRepeats;
         A_line_actual = A_line / flow_avg;
         for (; j < A_line_total * B_line_total; j++)
@@ -419,8 +420,8 @@ void DualCameraMonkey::DoStartUp()
         }
     }
 
-    // Initialize the stimulation data.
-    for (k = 0; k < N_cycle; k++){
+    // Initialize stimulation data.
+    for (k = 0; k < N_cycle; k++) {
         if (k <= N_high)
             data2[k] = 5.0;
         else
@@ -615,6 +616,9 @@ Error:
     }
 }
 
+//---------------------------------------------------------------------
+// DoRun: Acquisition loop that processes image data and emits it.
+//---------------------------------------------------------------------
 void DualCameraMonkey::DoRun()
 {
     static qlonglong buffer_index = 0;
@@ -624,8 +628,8 @@ void DualCameraMonkey::DoRun()
 
     int error;
     uInt32 currBufNum0 = 0, currBufNum1 = 0;
-    Int16* bufAddr0 = NULL;
-    Int16* bufAddr1 = NULL;
+    Int16 *bufAddr0 = NULL;
+    Int16 *bufAddr1 = NULL;
     char errBuff[2048] = { '\0' };
     int bytesPerPixel = sizeof(Int16);
     int counter = 0;
@@ -669,24 +673,30 @@ void DualCameraMonkey::DoRun()
             if (m_bPhaseCorrection)
             {
                 memcpy(m_buffer, bufAddr0, nDataSizeInBytes / 2);
-                memcpy(((char*)m_buffer) + nDataSizeInBytes / 2, ((char*)bufAddr0) + nDataSizeInBytes / 2 + nDataExtraInBytes, nDataSizeInBytes / 2);
+                memcpy(((char*)m_buffer) + nDataSizeInBytes / 2,
+                       ((char*)bufAddr0) + nDataSizeInBytes / 2 + nDataExtraInBytes,
+                       nDataSizeInBytes / 2);
             }
             else
+            {
                 memcpy(m_buffer, bufAddr0, nDataSizeInBytes);
+            }
         }
         if (!m_bActiveSource[0] && m_bActiveSource[1])
         {
             if (m_bPhaseCorrection)
             {
                 memcpy(m_buffer, bufAddr1, nDataSizeInBytes / 2);
-                memcpy(((char*)m_buffer) + nDataSizeInBytes / 2, ((char*)bufAddr1) + nDataSizeInBytes / 2 + nDataExtraInBytes, nDataSizeInBytes / 2);
+                memcpy(((char*)m_buffer) + nDataSizeInBytes / 2,
+                       ((char*)bufAddr1) + nDataSizeInBytes / 2 + nDataExtraInBytes,
+                       nDataSizeInBytes / 2);
             }
             else
             {
                 for (int j = 0; j < A_line; j++)
                 {
-                    Int16* p = ((Int16*)m_buffer) + j * m_nZSize;
-                    Int16* p2 = ((Int16*)bufAddr1) + j * m_nZSize;
+                    Int16 *p = ((Int16*)m_buffer) + j * m_nZSize;
+                    Int16 *p2 = ((Int16*)bufAddr1) + j * m_nZSize;
                     for (int i = 0; i < m_nZSize; i++)
                         p[m_nZSize - 1 - i] = p2[i];
                 }
@@ -697,14 +707,16 @@ void DualCameraMonkey::DoRun()
             if (m_bPhaseCorrection)
             {
                 memcpy(((char*)m_buffer) + nDataSizeInBytes, bufAddr1, nDataSizeInBytes / 2);
-                memcpy(((char*)m_buffer) + nDataSizeInBytes + nDataSizeInBytes / 2, ((char*)bufAddr1) + nDataSizeInBytes / 2 + nDataExtraInBytes, nDataSizeInBytes / 2);
+                memcpy(((char*)m_buffer) + nDataSizeInBytes + nDataSizeInBytes / 2,
+                       ((char*)bufAddr1) + nDataSizeInBytes / 2 + nDataExtraInBytes,
+                       nDataSizeInBytes / 2);
             }
             else
             {
                 for (int j = 0; j < A_line; j++)
                 {
-                    Int16* p = ((Int16*)m_buffer) + nDataSize + j * m_nZSize;
-                    Int16* p2 = ((Int16*)bufAddr1) + j * m_nZSize;
+                    Int16 *p = ((Int16*)m_buffer) + nDataSize + j * m_nZSize;
+                    Int16 *p2 = ((Int16*)bufAddr1) + j * m_nZSize;
                     for (int i = 0; i < m_nZSize; i++)
                         p[m_nZSize - 1 - i] = p2[i];
                 }
@@ -731,12 +743,10 @@ Error:
         QString msg;
         if (!m_bToStop)
             msg = "Error occured while collecting data. ";
-
         if (m_bActiveSource[0])
             imgSessionStopAcquisition(Sid0);
         if (m_bActiveSource[1])
             imgSessionStopAcquisition(Sid1);
-
 #if DAQ_INSTALLED == 1
         if (DAQmxFailed(error))
         {
@@ -758,6 +768,9 @@ Error:
     }
 }
 
+//---------------------------------------------------------------------
+// TurnOnSLD: Controls SLD via DAQ (if TELESTO2 is defined)
+//---------------------------------------------------------------------
 void DualCameraMonkey::TurnOnSLD(bool bOn)
 {
 #ifdef TELESTO2
@@ -768,7 +781,8 @@ void DualCameraMonkey::TurnOnSLD(bool bOn)
         DAQmxErrChk(DAQmxCreateDOChan(DOHandle4SLD, "Dev2/port0/line0:7", "", DAQmx_Val_ChanForAllLines));
         DAQmxErrChk(DAQmxStartTask(DOHandle4SLD));
     }
-    DAQmxErrChk(DAQmxWriteDigitalLines(DOHandle4SLD, 1, 1, 10.0, DAQmx_Val_GroupByScanNumber, bOn ? data_sldon : data_sldoff, NULL, NULL));
+    DAQmxErrChk(DAQmxWriteDigitalLines(DOHandle4SLD, 1, 1, 10.0, DAQmx_Val_GroupByScanNumber,
+                                       bOn ? data_sldon : data_sldoff, NULL, NULL));
 Error:
     return;
 #else
@@ -776,6 +790,9 @@ Error:
 #endif
 }
 
+//---------------------------------------------------------------------
+// DoStop: Stops acquisition and cleans up tasks.
+//---------------------------------------------------------------------
 void DualCameraMonkey::DoStop()
 {
     if (m_bActiveSource[0])
@@ -796,6 +813,9 @@ void DualCameraMonkey::DoStop()
 #endif
 }
 
+//---------------------------------------------------------------------
+// DisposeCameraBuffer: Releases NI resources and buffers.
+//---------------------------------------------------------------------
 void DualCameraMonkey::DisposeCameraBuffer()
 {
     QElapsedTimer et;
@@ -838,6 +858,9 @@ void DualCameraMonkey::DisposeCameraBuffer()
     qDebug() << "dispose buffer" << et.elapsed();
 }
 
+//---------------------------------------------------------------------
+// DoneCallback5: DAQ task callback for error handling.
+//---------------------------------------------------------------------
 int32 CVICALLBACK DoneCallback5(TaskHandle taskHandle, int32 status, void *callbackData)
 {
     int32 error = 0;
@@ -867,6 +890,9 @@ Error:
     return 0;
 }
 
+//---------------------------------------------------------------------
+// GetTerminalNameWithDevPrefix: Utility to retrieve terminal name with device prefix.
+//---------------------------------------------------------------------
 static int32 GetTerminalNameWithDevPrefix(TaskHandle taskHandle, const char terminalName[], char triggerName[])
 {
     int32 error = 0;
