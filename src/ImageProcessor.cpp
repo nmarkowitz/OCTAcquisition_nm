@@ -21,6 +21,12 @@ ImageProcessor::ImageProcessor(const QString& server, const QString& config)
 ImageProcessor::~ImageProcessor() {
     qDebug() << "[Destructor] ImageProcessor destroyed. Initiating cleanup.";
     cleanup();
+    if (acq1) {
+        acq1->Destroy();
+        delete acq1;
+        acq1 = nullptr;
+        qDebug() << "[cleanup] Acquisition object destroyed.";
+    }
 }
 
 //-------------------------------------------------------------------
@@ -28,13 +34,12 @@ ImageProcessor::~ImageProcessor() {
 // This function caches all available servers and devices in the config file.
 // If both the target server and its device list are cached, no full search is performed.
 //-------------------------------------------------------------------
-void ImageProcessor::findServerAndCamera() {
+bool ImageProcessor::findServerAndCamera() {
     QSettings settings("serverconfig.ini", QSettings::IniFormat);
     bool useCache = false;
     int serverIndex = -1;
     int numDevices = 0;
 
-    // Check for cached target server and device count.
     if (settings.contains("Servers/" + targetServer) &&
         settings.contains("Devices/" + targetServer + "/count"))
     {
@@ -63,18 +68,16 @@ void ImageProcessor::findServerAndCamera() {
         }
         if (serverIndex == -1) {
             qCritical() << "[findServerAndCamera] Error: Target server" << targetServer << "not found!";
-            return;
+            return false;
         }
         settings.setValue("Servers/" + targetServer, serverIndex);
         qDebug() << "[findServerAndCamera] Cached target server index:" << serverIndex;
-        // Retrieve and cache device count.
         numDevices = SapManager::GetResourceCount(targetServer.toStdString().c_str(), SapManager::ResourceAcq);
         settings.setValue("Devices/" + targetServer + "/count", numDevices);
         qDebug() << "[findServerAndCamera] Retrieved and cached device count:" << numDevices;
     }
 
     int cameraIndex = -1;
-    // Load device names from cache if available; otherwise, perform full search and cache devices.
     if (useCache) {
         for (int i = 0; i < numDevices; i++) {
             QString deviceKey = "Devices/" + targetServer + "/device" + QString::number(i);
@@ -109,62 +112,59 @@ void ImageProcessor::findServerAndCamera() {
     }
     if (cameraIndex == -1) {
         qCritical() << "[findServerAndCamera] Error: Camera 'CameraLink 8-Tap/10-Bit Mono' not found!";
-        return;
+        return false;
     }
     qDebug() << "[findServerAndCamera] Setting location using server" << targetServer << "and camera index" << cameraIndex;
-    loc = SapLocation(targetServer.toStdString().c_str(), cameraIndex);
-    initializeAcquisition();
+    loc1 = new SapLocation(targetServer.toStdString().c_str(), cameraIndex);
+    qDebug() << "[findServerAndCamera] Creating acquisition object using config:" << cameraConfig;
+    acq1 = new SapAcquisition(*loc1, cameraConfig.toStdString().c_str());
+    if (!acq1) {
+        qCritical() << "[findServerAndCamera] Error: SapAcquisition allocation failed.";
+        return false;
+    }
+    if (!acq1->Create()) {
+        qCritical() << "[findServerAndCamera] Error: Failed to create acquisition object.";
+        cleanup();
+        if (acq1) {
+            acq1->Destroy();
+            delete acq1;
+            acq1 = nullptr;
+            qDebug() << "[findServerAndCamera] Acquisition object destroyed.";
+        }
+        return false;
+    }
+    qDebug() << "[initializeAcquisition] Acquisition object created successfully.";
+    return true;
 }
+
 
 //-------------------------------------------------------------------
 // initializeAcquisition()
 // Here we update the configuration to retrieve parameters using the documented API.
 //-------------------------------------------------------------------
-void ImageProcessor::initializeAcquisition() {
-    qDebug() << "[initializeAcquisition] Creating acquisition object using config:" << cameraConfig;
-    acq1 = new SapAcquisition(loc, cameraConfig.toStdString().c_str());
-    if (!acq1) {
-        qCritical() << "[initializeAcquisition] Error: SapAcquisition allocation failed.";
-        return;
-    }
-    if (!acq1->Create()) {
-        qCritical() << "[initializeAcquisition] Error: Failed to create acquisition object.";
-        cleanup();
-        return;
-    }
-    qDebug() << "[initializeAcquisition] Acquisition object created successfully.";
+bool ImageProcessor::initializeAcquisition(int acqWidth, int acqHeight) {
 
-    // Retrieve device parameters using documented Dalsa calls
-    int width = 0;
-    int height = 0;
-    int format = 0;
+    //acq1->SetParameter(CORACQ_PRM_SCALE_HORZ, acqWidth);
+    //acq1->SetParameter(CORACQ_PRM_SCALE_VERT, acqHeight);
+
+    int width = 0, height = 0, format = 0;
     if (!acq1->GetParameter(CORACQ_PRM_SCALE_HORZ, &width)) {
         qCritical() << "[initializeAcquisition] Error: Failed to get horizontal scale (width).";
         cleanup();
-        return;
+        return false;
     }
     if (!acq1->GetParameter(CORACQ_PRM_SCALE_VERT, &height)) {
         qCritical() << "[initializeAcquisition] Error: Failed to get vertical scale (height).";
         cleanup();
-        return;
+        return false;
     }
     if (!acq1->GetParameter(CORACQ_PRM_PIXEL_MASK, &format)) {
         qCritical() << "[initializeAcquisition] Error: Failed to get output format.";
         cleanup();
-        return;
+        return false;
     }
-    qDebug() << "[initializeAcquisition] Retrieved acquisition parameters:"
-             << "Width:" << width
-             << "Height:" << height
-             << "Format:" << format;
+    qDebug() << "[initializeAcquisition] Retrieved acquisition parameters:" << "Width:" << width << "Height:" << height << "Format:" << format;
 
-    // Set ROI parameters if needed (optional – many Dalsa boards use read values)
-    // You could also set them if you need to override the defaults:
-    // acq1->SetParameter(CORACQ_PRM_ROI_WIDTH, width);
-    // acq1->SetParameter(CORACQ_PRM_ROI_HEIGHT, height);
-    // acq1->SetParameter(CORACQ_PRM_ROWPIXELS, width);
-
-    // Retrieve bytes per pixel from the acquisition.
     int bytesPerPixel = 0;
     if (!acq1->GetParameter(CORACQ_CAP_PIXEL_DEPTH, &bytesPerPixel)) {
         qWarning() << "[initializeAcquisition] Warning: Failed to get bytes per pixel, defaulting to sizeof(short).";
@@ -174,13 +174,12 @@ void ImageProcessor::initializeAcquisition() {
     int m_bufAddrSize = width * height * bytesPerPixel;
     qDebug() << "[initializeAcquisition] Calculated buffer size:" << m_bufAddrSize;
 
-    // --- Create Sapera objects for acquisition ---
     qDebug() << "[initializeAcquisition] Creating buffer object.";
     buffer1 = new SapBuffer(1, acq1);
     if (!buffer1) {
         qCritical() << "[initializeAcquisition] Error: SapBuffer allocation failed.";
         cleanup();
-        return;
+        return false;
     }
     qDebug() << "[initializeAcquisition] Buffer object allocated.";
 
@@ -189,7 +188,7 @@ void ImageProcessor::initializeAcquisition() {
     if (!roiBuffer1) {
         qCritical() << "[initializeAcquisition] Error: SapBufferRoi allocation failed.";
         cleanup();
-        return;
+        return false;
     }
     qDebug() << "[initializeAcquisition] ROI buffer object allocated.";
 
@@ -198,7 +197,7 @@ void ImageProcessor::initializeAcquisition() {
     if (!acqToBuf1) {
         qCritical() << "[initializeAcquisition] Error: SapAcqToBuf allocation failed.";
         cleanup();
-        return;
+        return false;
     }
     qDebug() << "[initializeAcquisition] Acquisition-to-buffer transfer object allocated.";
 
@@ -206,34 +205,35 @@ void ImageProcessor::initializeAcquisition() {
     if (!buffer1->Create()) {
         qCritical() << "[initializeAcquisition] Error: Buffer creation failed.";
         cleanup();
-        return;
+        return false;
     }
     if (!acqToBuf1->Create()) {
         qCritical() << "[initializeAcquisition] Error: Acquisition-to-buffer transfer creation failed.";
         cleanup();
-        return;
+        return false;
     }
     if (!roiBuffer1->Create()) {
         qCritical() << "[initializeAcquisition] Error: ROI buffer creation failed.";
         cleanup();
-        return;
+        return false;
     }
     qDebug() << "[initializeAcquisition] All camera buffers initialized successfully.";
+    return true;
 }
 
 //-------------------------------------------------------------------
 // startAcquisition()
 // Starts image acquisition and polls until the image is captured.
 //-------------------------------------------------------------------
-void ImageProcessor::startAcquisition() {
+bool ImageProcessor::startAcquisition() {
     qDebug() << "[startAcquisition] Starting image acquisition process...";
     if (!acqToBuf1) {
         qCritical() << "[startAcquisition] Error: Acquisition-to-buffer transfer object not initialized.";
-        return;
+        return false;
     }
     if (!acqToBuf1->Grab()) {
         qCritical() << "[startAcquisition] Error: Failed to start image acquisition (Grab command failed).";
-        return;
+        return false;
     }
     qDebug() << "[startAcquisition] Grab command issued. Waiting for image to be acquired...";
 
@@ -258,16 +258,17 @@ void ImageProcessor::startAcquisition() {
     } else {
         qDebug() << "[startAcquisition] Image acquired successfully.";
     }
+    return true;
 }
 
 //-------------------------------------------------------------------
 // stopAcquisition()
 // Stops image acquisition.
 //-------------------------------------------------------------------
-void ImageProcessor::stopAcquisition() {
+bool ImageProcessor::stopAcquisition() {
     qDebug() << "[stopAcquisition] Stopping image acquisition...";
     if (!acqToBuf1)
-        return;
+        return false;
     if (!acqToBuf1->Freeze()) {
         qWarning() << "[stopAcquisition] Warning: Freeze command failed.";
     } else {
@@ -278,13 +279,15 @@ void ImageProcessor::stopAcquisition() {
     } else {
         qDebug() << "[stopAcquisition] Acquisition stopped successfully.";
     }
+    return true;
 }
+
 
 //-------------------------------------------------------------------
 // cleanup()
 // Releases all Sapera resources.
 //-------------------------------------------------------------------
-void ImageProcessor::cleanup() {
+bool ImageProcessor::cleanup() {
     qDebug() << "[cleanup] Cleaning up Sapera resources...";
     if (acqToBuf1) {
         acqToBuf1->Destroy();
@@ -304,11 +307,59 @@ void ImageProcessor::cleanup() {
         buffer1 = nullptr;
         qDebug() << "[cleanup] Buffer destroyed.";
     }
-    if (acq1) {
-        acq1->Destroy();
-        delete acq1;
-        acq1 = nullptr;
-        qDebug() << "[cleanup] Acquisition object destroyed.";
+    qDebug() << "[cleanup] All but acq resources cleaned up.";
+    return true;
+}
+
+SapBuffer* ImageProcessor::getBuffer() const
+{
+    return buffer1;
+}
+
+short* ImageProcessor::getCurrentImageData()
+{
+    short* pData = nullptr;
+    if (buffer1) {
+        // Attempt to get the virtual address of the data in buffer1.
+        if (!buffer1->GetAddress(0,(void**)&pData)) {
+            qCritical() << "[ImageProcessor] Failed to get address from SapBuffer";
+            return nullptr;
+        }
+    } else {
+        qCritical() << "[ImageProcessor] buffer1 is not initialized";
     }
-    qDebug() << "[cleanup] All resources cleaned up.";
+    return pData;
+}
+
+bool ImageProcessor::releaseCurrentImageData()
+{
+    if (buffer1) {
+        // Release the address mapping using the same index used in GetAddress.
+        if (!buffer1->ReleaseAddress(0)) {
+            qWarning() << "[ImageProcessor] Failed to release address for SapBuffer";
+        }
+        return false;
+    }
+    return true;
+}
+
+bool ImageProcessor::setExternalTrigger(bool enable)
+{
+    // Enable external trigger if requested
+    int triggerEnableValue = enable ? 1 : 0;
+    if (!acq1->SetParameter(CORACQ_PRM_EXT_TRIGGER_ENABLE, triggerEnableValue)) {
+        qCritical() << "[ImageProcessor] Error: Failed to set external trigger enable to" << triggerEnableValue;
+        return false;
+    }
+
+    // If enabling, also set the trigger polarity.
+    if (enable) {
+        // Use the appropriate Sapera LT constant for active-high polarity.
+        // (Replace CORACQ_VAL_EXT_TRIGGER_POLARITY_ACTIVEHIGH with your SDK’s correct constant.)
+        if (!acq1->SetParameter(CORACQ_PRM_LINE_TRIGGER_POLARITY, CORACQ_PRM_LINE_TRIGGER_POLARITY )) {
+            qCritical() << "[ImageProcessor] Error: Failed to set external trigger polarity to active high.";
+            return false;
+        }
+    }
+    return true;
 }

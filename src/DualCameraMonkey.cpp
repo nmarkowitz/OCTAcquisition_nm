@@ -3,16 +3,17 @@
 #include <QDebug>
 #include <QMessageBox>
 #include "NIDAQmx.h"
-#include "niimaq.h"
 #include "Global.h"
 #include <QThread>
 #include <QElapsedTimer>
+#include "ImageProcessor.h"
 
 // Uncomment this define if TELESTO2-specific code is needed
 // #define TELESTO2
 
-// Macro for error checking NI functions; if an error occurs, jump to the Error label.
-#define errChk(funcCall) if (error = (funcCall), error < 0) { goto Error; } else
+// Macro for error checking ImageProcessor functions; if an error occurs, jump to the Error label.
+#define errChk(funcCall) if (!(funcCall)) { goto Error; } else
+
 
 // Number of buffers used in the ring buffer for image acquisition.
 #define NUM_RING_BUFFERS 1024
@@ -28,8 +29,14 @@
 // Macro for error checking DAQmx functions; if a DAQmx error occurs, jump to the Error label.
 #define DAQmxErrChk(funcCall) if (DAQmxFailed(error = (funcCall))) goto Error; else
 
+const char* cameraConfig = "E:\\src\\OCTAcquisition\\src\\resource\\config\\W_Cobra-S_8Tap_10-bit_FreeRun_and_GenerateLT_MX4.ccf";
+// Define the target server name
+const char* targetServer1 = "Xtium2-CL_MX4_2";
+const char* targetServer0 = "Xtium2-CL_MX4_1";
+ImageProcessor* processor0 = nullptr;
+ImageProcessor* processor1 = nullptr;
+
 // Global static variables used by the application.
-static int cn = 0;
 static int A_line = 512;           // Number of pixels in one line of acquisition (width)
 static int B_line = 512;           // Number of lines for a single image (height)
 
@@ -41,42 +48,22 @@ static double Min_VX = -5;
 static double Max_VY = 5;
 static double Min_VY = -5;
 
-// Survey parameters (for mirror scanning)
-static double Max_V_survey = 3;
-static double Min_V_survey = -3;
-static int Line_survey = 200;
-
 // DAQ globals (for NI DAQmx tasks)
-static TaskHandle gMasterAOtaskHandle = 0, gSlaveChtaskHandle = 0, gSlaveChtaskHandle2 = 0, DOHandle4SLD = 0;
+static TaskHandle gMasterAOtaskHandle = 0, gSlaveChtaskHandle = 0;
 
-// NI Imaq globals
-static SESSION_ID Sid0 = 0, Sid1 = 0;
-static BUFLIST_ID Bid0 = 0, Bid1 = 0;
-static INTERFACE_ID Iid0 = 0, Iid1 = 0;
-static Int16 *ImaqBuffers0[NUM_RING_BUFFERS];   // Acquisition buffers for camera 0
-static Int16 *ImaqBuffers1[NUM_RING_BUFFERS];   // Acquisition buffers for camera 1
-
-// Canvas and ROI settings for display
-static Int32 CanvasWidth = 2048;   // Width of the display area
-static Int32 CanvasHeight = A_line; // Height of the display area
-static Int32 CanvasTop = 10;        // Top position of the display area
-static Int32 CanvasLeft = 10;       // Left position of the display area
+// ROI settings for display
 static Int32 AcqWinWidth;           // Acquisition window width
 static Int32 AcqWinHeight;          // Acquisition window height
 
 // Buffer numbers used during acquisition.
 static uInt32 BufNum0, BufNum1;
-static unsigned int plotFlag;      // Plot flag determining image display mode
-static unsigned int scan2D_Y = 1;    // 2D scanning flag
 static float64 *data = NULL;         // Data buffer pointer for image data
 
 // Timing and stimulation parameters.
-static float64 initialDelay = 1;
 static float64 highTime = 0.0002;
 static float64 lowTime = 0.33 - highTime;
 static int Stim_FREQ = 10000;       // Stimulation frequency (Hz); fast camera, max rate 141000
 static float64 Stim_Duration = 3;   // Duration of stimulation (seconds)
-static int N_Stim = round(Stim_Duration / Stim_FREQ);
 static int N_high = round(highTime * Stim_FREQ);
 static int N_low = round(lowTime * Stim_FREQ);
 static int N_cycle = N_high + N_low;
@@ -88,84 +75,6 @@ static int32 GetTerminalNameWithDevPrefix(TaskHandle taskHandle, const char term
 
 // Callback for when a DAQ task is done.
 int32 CVICALLBACK DoneCallback5(TaskHandle taskHandle, int32 status, void *callbackData);
-
-/////////////////////////////////////////////////////////////////////////////
-// Helper Functions (modularized sections)
-/////////////////////////////////////////////////////////////////////////////
-
-//---------------------------------------------------------------------
-// InitializeCamera: Sets up NI interface, session, and attributes for a camera.
-// This function is used for both camera 0 and camera 1.
-//---------------------------------------------------------------------
-static int InitializeCamera(const char *intfName, SESSION_ID &session, INTERFACE_ID &iface,
-                            int acqWidth, int acqHeight, unsigned int &localBitsPerPixel,
-                            unsigned int &localPlotFlag)
-{
-    int error = 0;
-    // Open the NI interface and session.
-    errChk(imgInterfaceOpen(intfName, &iface));
-    errChk(imgSessionOpen(iface, &session));
-
-    // Set the ROI attributes.
-    errChk(imgSetAttribute2(session, IMG_ATTR_ROI_WIDTH, acqWidth));
-    errChk(imgSetAttribute2(session, IMG_ATTR_ROI_HEIGHT, acqHeight));
-    errChk(imgSetAttribute2(session, IMG_ATTR_ROWPIXELS, acqWidth));
-
-    // Retrieve the pixel depth and set the plot flag accordingly.
-    errChk(imgGetAttribute(session, IMG_ATTR_BITSPERPIXEL, &localBitsPerPixel));
-    switch(localBitsPerPixel)
-    {
-    case 10:
-        localPlotFlag = IMGPLOT_MONO_10;
-        break;
-    case 12:
-        localPlotFlag = IMGPLOT_MONO_12;
-        break;
-    case 14:
-        localPlotFlag = IMGPLOT_MONO_14;
-        break;
-    case 16:
-        localPlotFlag = IMGPLOT_MONO_16;
-        break;
-    case 24:
-    case 32:
-        localPlotFlag = IMGPLOT_COLOR_RGB32;
-        break;
-    default:
-        localPlotFlag = IMGPLOT_MONO_8;
-        break;
-    }
-
-Error:
-    return error;
-}
-
-//---------------------------------------------------------------------
-// CreateRingBuffer: Creates a ring buffer list for a given camera session.
-//---------------------------------------------------------------------
-static int CreateRingBuffer(SESSION_ID session, BUFLIST_ID &bufList, Int16 *buffers[],
-                            int bufSize)
-{
-    int error = 0;
-    unsigned int bytesPerPixel = 0;
-    unsigned int bufferCommand = 0;
-
-    errChk(imgCreateBufList(NUM_RING_BUFFERS, &bufList));
-    errChk(imgGetAttribute(session, IMG_ATTR_BYTESPERPIXEL, &bytesPerPixel));
-
-    for (int i = 0; i < NUM_RING_BUFFERS; i++)
-    {
-        errChk(imgCreateBuffer(session, IMG_HOST_FRAME, bufSize, (void **)&buffers[i]));
-        errChk(imgSetBufferElement2(bufList, i, IMG_BUFF_ADDRESS, buffers[i]));
-        errChk(imgSetBufferElement2(bufList, i, IMG_BUFF_SIZE, bufSize));
-        bufferCommand = (i == (NUM_RING_BUFFERS - 1)) ? IMG_CMD_LOOP : IMG_CMD_NEXT;
-        errChk(imgSetBufferElement2(bufList, i, IMG_BUFF_COMMAND, bufferCommand));
-    }
-    errChk(imgMemLock(bufList));
-
-Error:
-    return error;
-}
 
 /////////////////////////////////////////////////////////////////////////////
 // DualCameraMonkey Member Functions
@@ -202,10 +111,17 @@ DualCameraMonkey::DualCameraMonkey(QObject *parent) :
 //---------------------------------------------------------------------
 DualCameraMonkey::~DualCameraMonkey()
 {
-    if (Iid0 != 0)
-        imgClose(Iid0, TRUE);
-    if (Iid1 != 0)
-        imgClose(Iid1, TRUE);
+    if (processor0) {
+        processor0->cleanup();
+        delete processor0;
+        processor0 = nullptr;
+    }
+    if (processor1) {
+        processor1->cleanup();
+        delete processor1;
+        processor1 = nullptr;
+    }
+
 }
 
 //---------------------------------------------------------------------
@@ -361,18 +277,15 @@ void DualCameraMonkey::DoStartUp()
     }
     qDebug() << "Time taken to reallocate data buffer:" << et.elapsed() << "ms";
 
-    int i, error;
-    char intfName0[] = "img0", intfName1[] = "img1";
-    unsigned int bufCmd, bytesPerPixel;
-    unsigned int bitsPerPixel;
+    int error = 0;
+    unsigned int bytesPerPixel;
     char errBuff[2048] = { '\0' };
-    char startTrigger[1024], trigName[1024], timebaseSrc[1024], syncPulseSrc[1024];
+    char startTrigger[1024];
     int32 numMasterWritten;
     int nAO = 2;
     int j = 0, k = 0;
     int A_line_actual, nx, ny, nxa;
     int A_line_extra = m_nALineExtra, B_line_extra = m_nBLineExtra;
-    unsigned int skippedBuffers[NUM_RING_BUFFERS] = {0};
 
     // Reset the stop flag before starting acquisition.
     m_bToStop = false;
@@ -557,36 +470,28 @@ void DualCameraMonkey::DoStartUp()
     //--- Initialize Camera 0 ---
     if (m_bActiveSource[0])
     {
-        errChk(InitializeCamera(intfName0, Sid0, Iid0, AcqWinWidth, AcqWinHeight, bitsPerPixel, plotFlag));
-        if (!m_prevOpt.active_source0)
-        {
-            QElapsedTimer timer2;
-            timer2.start();
-            errChk(CreateRingBuffer(Sid0, Bid0, ImaqBuffers0, m_bufAddrSize));
-            qDebug() << "Time taken to create ring buffer0:" << timer2.elapsed();
+        if (!processor0) {
+            processor0 = new ImageProcessor(targetServer0, cameraConfig);
         }
+        processor0->initializeAcquisition(AcqWinWidth,  AcqWinHeight);
+
 #if EXTERNAL_TRIGGER == 1
-        errChk(imgSessionLineTrigSource2(Sid0, IMG_SIGNAL_EXTERNAL, 0, IMG_TRIG_POLAR_ACTIVEH, 0));
+        errChk(processor0->setExternalTrigger(true));
 #endif
-        errChk(imgSessionConfigure(Sid0, Bid0));
         m_prevOpt.active_source0 = true;
     }
 
     //--- Initialize Camera 1 ---
     if (m_bActiveSource[1])
     {
-        errChk(InitializeCamera(intfName1, Sid1, Iid1, AcqWinWidth, AcqWinHeight, bitsPerPixel, plotFlag));
-        if (!m_prevOpt.active_source1)
-        {
-            QElapsedTimer timer3;
-            timer3.start();
-            errChk(CreateRingBuffer(Sid1, Bid1, ImaqBuffers1, m_bufAddrSize));
-            qDebug() << "Time taken to create ring buffer1:" << timer3.elapsed();
+        if (!processor1) {
+            processor1 = new ImageProcessor(targetServer1, cameraConfig);
         }
+        processor1->initializeAcquisition(AcqWinWidth,  AcqWinHeight);
+
 #if EXTERNAL_TRIGGER == 1
-        errChk(imgSessionLineTrigSource2(Sid1, IMG_SIGNAL_EXTERNAL, 0, IMG_TRIG_POLAR_ACTIVEH, 0));
+        errChk(processor1->setExternalTrigger(true));
 #endif
-        errChk(imgSessionConfigure(Sid1, Bid1));
         m_prevOpt.active_source1 = true;
     }
 
@@ -614,8 +519,8 @@ Error:
             }
         }
         m_bToStop = true;
-        emit Error(msg);
 #endif
+        emit Error(msg);
     }
 }
 
@@ -629,75 +534,84 @@ void DualCameraMonkey::DoRun()
     if (m_bToStop)
         return;
 
-    int error;
+    int error = 0;
     uInt32 currBufNum0 = 0, currBufNum1 = 0;
     Int16 *bufAddr0 = NULL;
     Int16 *bufAddr1 = NULL;
     char errBuff[2048] = { '\0' };
-    int bytesPerPixel = sizeof(Int16);
     int counter = 0;
     BufNum0 = 0;
     BufNum1 = 0;
-    int Stim_Stop_N = round(double(Stim_Duration) / (double(A_line_total) / double(m_nALineFrequency)));
+    int nDataSizeInBytes = m_nZSize * A_line * sizeof(Int16);
+    int nDataExtraInBytes = m_nZSize * m_nALineExtra * sizeof(Int16);
+    int nDataSize = m_nZSize * A_line;
 
-    if (m_bActiveSource[1])
-        errChk(imgSessionAcquire(Sid1, TRUE, NULL));
-    if (m_bActiveSource[0])
-        errChk(imgSessionAcquire(Sid0, TRUE, NULL));
-
+    if (m_bActiveSource[1]){
+        processor1->startAcquisition();
+    }
+    if (m_bActiveSource[0]){
+        processor0->startAcquisition();
+    }
 #if DAQ_INSTALLED == 1
     DAQmxErrChk(DAQmxStartTask(gSlaveChtaskHandle));
     DAQmxErrChk(DAQmxStartTask(gMasterAOtaskHandle));
 #endif
 
-    int nDataSizeInBytes = m_nZSize * A_line * sizeof(Int16);
-    int nDataExtraInBytes = m_nZSize * m_nALineExtra * sizeof(Int16);
-    int nDataSize = m_nZSize * A_line;
-
     while (!m_bToStop)
     {
-        if (m_bActiveSource[1])
-            errChk(imgSessionExamineBuffer2(Sid1, BufNum1, &currBufNum1, (void **)&bufAddr1));
-        if (m_bActiveSource[0])
-            errChk(imgSessionExamineBuffer2(Sid0, BufNum0, &currBufNum0, (void **)&bufAddr0));
-        if ((counter != currBufNum0 && currBufNum0 != 0) || (counter != currBufNum1 && currBufNum1 != 0))
-        {
+        // Get image data from processor1 if that source is active.
+        if (m_bActiveSource[1]) {
+            bufAddr1 = processor1->getCurrentImageData();
+            if (!bufAddr1) {
+                qCritical() << "[DualCameraMonkey] Error: Unable to get current image data from source 1.";
+                error = -1;
+                goto Error;
+            }
+        }
+
+        // Get image data from processor0 if that source is active.
+        if (m_bActiveSource[0]) {
+            bufAddr0 = processor0->getCurrentImageData();
+            if (!bufAddr0) {
+                qCritical() << "[DualCameraMonkey] Error: Unable to get current image data from source 0.";
+                error = -1;
+                goto Error;
+            }
+        }
+
+        // (Optional) Check for buffer overwrites – this logic remains unchanged.
+        if ((counter != currBufNum0 && currBufNum0 != 0) || (counter != currBufNum1 && currBufNum1 != 0)) {
             qDebug() << "overwritten buffer" << counter << currBufNum0;
-            if (!property("ignore_overwrite").toBool())
-            {
+            if (!property("ignore_overwrite").toBool()) {
                 m_bErrorOccurred = true;
                 break;
             }
         }
 
+        // Acquire a secondary buffer for processing
         m_buffer = m_bufferList[(buffer_index++) % NUM_SECONDARY_BUFFERS];
-        if (m_bActiveSource[0])
-        {
-            if (m_bPhaseCorrection)
-            {
+
+        // Process source 0 if active.
+        if (m_bActiveSource[0]) {
+            if (m_bPhaseCorrection) {
                 memcpy(m_buffer, bufAddr0, nDataSizeInBytes / 2);
                 memcpy(((char*)m_buffer) + nDataSizeInBytes / 2,
                        ((char*)bufAddr0) + nDataSizeInBytes / 2 + nDataExtraInBytes,
                        nDataSizeInBytes / 2);
-            }
-            else
-            {
+            } else {
                 memcpy(m_buffer, bufAddr0, nDataSizeInBytes);
             }
         }
-        if (!m_bActiveSource[0] && m_bActiveSource[1])
-        {
-            if (m_bPhaseCorrection)
-            {
+
+        // Process source 1 when only source 1 is active.
+        if (!m_bActiveSource[0] && m_bActiveSource[1]) {
+            if (m_bPhaseCorrection) {
                 memcpy(m_buffer, bufAddr1, nDataSizeInBytes / 2);
                 memcpy(((char*)m_buffer) + nDataSizeInBytes / 2,
                        ((char*)bufAddr1) + nDataSizeInBytes / 2 + nDataExtraInBytes,
                        nDataSizeInBytes / 2);
-            }
-            else
-            {
-                for (int j = 0; j < A_line; j++)
-                {
+            } else {
+                for (int j = 0; j < A_line; j++) {
                     Int16 *p = ((Int16*)m_buffer) + j * m_nZSize;
                     Int16 *p2 = ((Int16*)bufAddr1) + j * m_nZSize;
                     for (int i = 0; i < m_nZSize; i++)
@@ -705,19 +619,16 @@ void DualCameraMonkey::DoRun()
                 }
             }
         }
-        if (m_bActiveSource[0] && m_bActiveSource[1])
-        {
-            if (m_bPhaseCorrection)
-            {
+
+        // Process dual-source case: both sources active.
+        if (m_bActiveSource[0] && m_bActiveSource[1]) {
+            if (m_bPhaseCorrection) {
                 memcpy(((char*)m_buffer) + nDataSizeInBytes, bufAddr1, nDataSizeInBytes / 2);
                 memcpy(((char*)m_buffer) + nDataSizeInBytes + nDataSizeInBytes / 2,
                        ((char*)bufAddr1) + nDataSizeInBytes / 2 + nDataExtraInBytes,
                        nDataSizeInBytes / 2);
-            }
-            else
-            {
-                for (int j = 0; j < A_line; j++)
-                {
+            } else {
+                for (int j = 0; j < A_line; j++) {
                     Int16 *p = ((Int16*)m_buffer) + nDataSize + j * m_nZSize;
                     Int16 *p2 = ((Int16*)bufAddr1) + j * m_nZSize;
                     for (int i = 0; i < m_nZSize; i++)
@@ -726,12 +637,16 @@ void DualCameraMonkey::DoRun()
             }
         }
 
+        // Emit the signal with the processed image data.
         emit DataAvailable((short int*)m_buffer, nDataSize * (IsDualSourceOn() ? 2 : 1), counter, m_nScanId);
 
-        if (m_bActiveSource[0])
-            errChk(imgSessionReleaseBuffer(Sid0));
-        if (m_bActiveSource[1])
-            errChk(imgSessionReleaseBuffer(Sid1));
+        // Instead of using NI release calls, now call the ImageProcessor release method.
+        if (m_bActiveSource[0]){
+            processor0->releaseCurrentImageData();
+        }
+        if (m_bActiveSource[1]){
+            processor1->releaseCurrentImageData();
+        }
 
         counter++;
         BufNum0++;
@@ -740,16 +655,19 @@ void DualCameraMonkey::DoRun()
         QThread::msleep(1);
     }
 
+
 Error:
     if (error)
     {
         QString msg;
         if (!m_bToStop)
             msg = "Error occured while collecting data. ";
-        if (m_bActiveSource[0])
-            imgSessionStopAcquisition(Sid0);
-        if (m_bActiveSource[1])
-            imgSessionStopAcquisition(Sid1);
+        if (m_bActiveSource[0]){
+            processor0->stopAcquisition();
+        }
+        if (m_bActiveSource[1]){
+            processor1->stopAcquisition();
+        }
 #if DAQ_INSTALLED == 1
         if (DAQmxFailed(error))
         {
@@ -798,16 +716,19 @@ Error:
 //---------------------------------------------------------------------
 void DualCameraMonkey::DoStop()
 {
-    if (m_bActiveSource[0])
-        imgSessionStopAcquisition(Sid0);
-    if (m_bActiveSource[1])
-        imgSessionStopAcquisition(Sid1);
+    if (m_bActiveSource[0]){
+        processor0->stopAcquisition();
+    }
+    if (m_bActiveSource[1]){
+        processor1->stopAcquisition();
+    }
 #if DAQ_INSTALLED == 1
     DAQmxStopTask(gSlaveChtaskHandle);
     DAQmxStopTask(gMasterAOtaskHandle);
 #endif
-    if (!m_bRecording)
-        DisposeCameraBuffer();
+    if (!m_bRecording){
+       DisposeCameraBuffer();
+    }
 #if DAQ_INSTALLED == 1
     DAQmxClearTask(gMasterAOtaskHandle);
     gMasterAOtaskHandle = 0;
@@ -823,38 +744,20 @@ void DualCameraMonkey::DisposeCameraBuffer()
 {
     QElapsedTimer timer;
     timer.start();
-    if (m_bActiveSource[0])
-    {
-        if (Bid0 != 0)
-            imgMemUnlock(Bid0);
-        for (int i = 0; i < NUM_RING_BUFFERS; i++)
-            if (ImaqBuffers0[i] != NULL)
-                imgDisposeBuffer(ImaqBuffers0[i]);
-        if (Bid0 != 0)
-            imgDisposeBufList(Bid0, FALSE);
-        if (Sid0)
-            imgClose(Sid0, TRUE);
-        if (Iid0)
-            imgClose(Iid0, TRUE);
-        Iid0 = 0;
-        Sid0 = 0;
+    // For camera 0:
+    if (m_bActiveSource[0]) {
+        if (processor0) {
+            processor0->cleanup();
+        }
     }
-    if (m_bActiveSource[1])
-    {
-        if (Bid1 != 0)
-            imgMemUnlock(Bid1);
-        for (int i = 0; i < NUM_RING_BUFFERS; i++)
-            if (ImaqBuffers1[i] != NULL)
-                imgDisposeBuffer(ImaqBuffers1[i]);
-        if (Bid1 != 0)
-            imgDisposeBufList(Bid1, FALSE);
-        if (Sid1)
-            imgClose(Sid1, TRUE);
-        if (Iid1)
-            imgClose(Iid1, TRUE);
-        Iid1 = 0;
-        Sid1 = 0;
+
+    // For camera 1:
+    if (m_bActiveSource[1]) {
+        if (processor1) {
+            processor1->cleanup();
+        }
     }
+
     m_prevOpt.active_source0 = false;
     m_prevOpt.active_source1 = false;
     m_bRecording = false;
