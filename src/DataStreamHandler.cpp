@@ -59,11 +59,12 @@ void DataStreamHandler::ReleaseAllBuffers()
 
 void DataStreamHandler::OnSourceDataAvailable(const qint16 *ptr, int nsize, int frame_number, qlonglong scanId)
 {
+//    qDebug() << frame_number << m_nMaxFrame << scanId << m_bStopped;
+
     QMutexLocker ml(&m_mutex);
     if (m_bStopped)
         return;
 
-//    qDebug() << frame_number << m_nMaxFrame << scanId;
     if (m_nFrameTarget > 0 && frame_number > m_nFrameTarget)
         return;
 

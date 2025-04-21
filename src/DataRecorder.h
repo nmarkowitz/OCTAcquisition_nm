@@ -8,7 +8,7 @@
 #include <QMap>
 #include <QThread>
 
-#define PROCESSOR_THREAD_NUM    10
+#define PROCESSOR_THREAD_NUM    20
 
 class MapProcessor;
 

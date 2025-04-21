@@ -93,7 +93,9 @@ void MapProcessor::Allocate(int nx, int ny, int nz, int data_size)
         m_nCounter = 0;;
         m_nDataSize = data_size;
         for (int i = 0; i < m_nFrames; i++)
+        {
             m_buffers << (new float[data_size]);
+        }
         qlonglong nsize = nx * ny;
         m_dataAIP = new float[nsize];
         m_dataMIP = new float[nsize];
@@ -147,10 +149,16 @@ void MapProcessor::Release()
         m_dataSurfaceFinding = NULL;
     }
     if (m_dataCropped3D)
+    {
         delete[] m_dataCropped3D;
+        m_dataCropped3D = NULL;
+    }
 
     if (m_dataCropped3DFocus)
+    {
         delete[] m_dataCropped3DFocus;
+        m_dataCropped3DFocus = NULL;
+    }
 
     foreach (float* p, m_listAIP)
         delete[] p;
@@ -588,7 +596,7 @@ void MapProcessor::ProcessFrame(int nFrame)
     {
         // Save and emit finish signal
         qDebug() << "******* to save map" << m_scanId;
-        //    WriteProcessedMaps();
+        WriteProcessedMaps();
         emit VolumeProcessed(m_scanId);
     }
 }

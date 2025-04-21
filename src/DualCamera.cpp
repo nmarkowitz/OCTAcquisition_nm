@@ -883,7 +883,7 @@ void DualCamera::DoRun()
         if ((counter != currBufNum0 && currBufNum0 != 0) || (counter != currBufNum1 && currBufNum1 != 0))
         {
             qDebug() << "overwritten buffer" << counter << currBufNum0;
-            if (!property("ignore_overwrite").toBool())
+            if (!m_bIgnoreOverwrite)
             {
                 m_bErrorOccurred = true;
                 break;
@@ -951,10 +951,6 @@ void DualCamera::DoRun()
 
         //        if (m_nTargetFrame <= 0 || counter < m_nTargetFrame)
         emit DataAvailable((short int*)m_buffer, nDataSize*(IsDualSourceOn()?2:1), counter, m_nScanId);
-        //        else if (counter == m_nTargetFrame)
-        //        {
-        //            m_bToStop = true;
-        //        }
 
         // reinsert the buffer back in the ring
         if (m_bActiveSource[0])

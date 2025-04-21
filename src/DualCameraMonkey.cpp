@@ -582,7 +582,7 @@ void DualCameraMonkey::DoRun()
         // (Optional) Check for buffer overwrites – this logic remains unchanged.
         if ((counter != currBufNum0 && currBufNum0 != 0) || (counter != currBufNum1 && currBufNum1 != 0)) {
             qDebug() << "overwritten buffer" << counter << currBufNum0;
-            if (!property("ignore_overwrite").toBool()) {
+            if (!m_bIgnoreOverwrite) {
                 m_bErrorOccurred = true;
                 break;
             }

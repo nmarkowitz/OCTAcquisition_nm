@@ -118,7 +118,6 @@ void DataRecorder::Stop()
             w.WriteDataBlock(m_dataFocus, h2.dim[1]*h2.dim[2]*sizeof(float), 0);
             w.Close();
         }
-
         emit StopRequested();
     }
     m_bRecording = false;
@@ -220,7 +219,6 @@ void DataRecorder::OnSourceDataAvailable(const qint16* buffer, int nSize, int fr
 
 void DataRecorder::FillBuffer(const float *data, int data_size, int frame_number, qlonglong scan_id)
 {
-//    qDebug() << m_mapProcessors.keys() << scan_id;
     static qlonglong ncounter = 0;
     QMutexLocker locker(&m_mutex);
     if (!m_mapProcessors.contains(scan_id))
@@ -248,6 +246,7 @@ void DataRecorder::FillBuffer(const float *data, int data_size, int frame_number
         mp->m_niftiHeader = m_niftiHeader;
         // call this last:
         mp->SetFocusSettings(m_mapDatasetInfo, m_dataFocus);
+        qDebug() << "active map processors:" << m_mapProcessors.count();
     }
     MapProcessor* mp = m_mapProcessors[scan_id];
 
@@ -260,9 +259,11 @@ void DataRecorder::OnVolumeProcessed(qlonglong scan_id)
     QMutexLocker locker(&m_mutex);
     if (m_mapProcessors.contains(scan_id))
     {
-        m_processorWriteQueue << m_mapProcessors[scan_id];
-        if (m_processorWriteQueue.size() == 1)
-            ProcessMapWriteQueue();
+        // m_processorWriteQueue << m_mapProcessors[scan_id];
+        // if (m_processorWriteQueue.size() == 1)
+        //     ProcessMapWriteQueue();
+        m_mapProcessors[scan_id]->deleteLater();
+        m_mapProcessors.remove(scan_id);
     }
 }
 
@@ -286,7 +287,7 @@ void DataRecorder::OnMapSaved(const QStringList &filenames, qlonglong scan_id)
         m_processorWriteQueue.removeOne(m_mapProcessors[scan_id]);
         ProcessMapWriteQueue();
 
-        delete m_mapProcessors[scan_id];
+        m_mapProcessors[scan_id]->deleteLater();
         m_mapProcessors.remove(scan_id);
         qDebug() << "************** map saved" << scan_id << "left" << m_processorWriteQueue.size(); // << QDateTime::currentDateTime();
     }
@@ -334,11 +335,11 @@ void DataRecorder::WriteFrame(const char* buffer, int nFrameSizeInBytes, int nfr
 
     if (m_bCropping)
     {
-        int length = m_nCropX1-m_nCropX0+1;
-        for (int i = m_nCropY0; i <= m_nCropY1; i++)
-        {
-            //      m_niftiWriter.WriteDataBlock(buffer + (i*m_nSizeX+m_nCropX0)*bytesPerPixel, bytesPerPixel*length);
-        }
+        // int length = m_nCropX1-m_nCropX0+1;
+        // for (int i = m_nCropY0; i <= m_nCropY1; i++)
+        // {
+        //   m_niftiWriter.WriteDataBlock(buffer + (i*m_nSizeX+m_nCropX0)*bytesPerPixel, bytesPerPixel*length);
+        // }
     }
     else
     {
@@ -351,8 +352,12 @@ void DataRecorder::WriteFrame(const char* buffer, int nFrameSizeInBytes, int nfr
     m_nFrameCount++;
 
     if (m_nFrameTarget > 0 && m_nFrameCount >= m_nFrameTarget)
-    {
+    {    
+        if (m_bOutput2DMapOnly)
+            QThread::msleep(1000);
+
         Stop();
+
         if (!m_bRawData && Global::ptr()->GetScanMode() == Global::Mode3D) // && !m_bOutputComplex)
         {
             emit Processed3DDataSaved(m_strFilename);

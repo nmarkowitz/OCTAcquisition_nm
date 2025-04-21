@@ -139,6 +139,11 @@ public slots:
         m_bRecording = b;
     }
 
+    void SetIgnoreOverwrite(bool b)
+    {
+        m_bIgnoreOverwrite = b;
+    }
+
     virtual void PostRecordingCleanUp() {};
 
 protected slots:
@@ -182,6 +187,8 @@ protected:
 
     bool    m_bRecording;
     bool    m_bErrorOccurred;
+
+    bool    m_bIgnoreOverwrite;
 
     qlonglong   m_nScanId;
 };

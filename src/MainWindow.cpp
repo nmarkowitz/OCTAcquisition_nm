@@ -301,9 +301,11 @@ void MainWindow::OnDataSourceChanged(const QString &name)
 
     connect(m_dataSource, SIGNAL(Error(QString)), SLOT(OnError(QString)), Qt::UniqueConnection);
     connect(m_dataSource, SIGNAL(Stopped()), SLOT(ResetScanningFlag()), Qt::UniqueConnection);
-    connect(m_dataSource, SIGNAL(Stopped()), SLOT(OnDataSourceStopped()), Qt::UniqueConnection);
+    connect(m_dataSource, SIGNAL(Stopped()), SLOT(OnDataSourceStopped()),
+            Qt::ConnectionType(Qt::UniqueConnection|Qt::QueuedConnection));
     connect(m_dataSource, SIGNAL(DataAvailable(const qint16*,int,int,qlonglong)),
-            m_dataHandler, SLOT(OnSourceDataAvailable(const qint16*,int,int,qlonglong)), Qt::UniqueConnection);
+            m_dataHandler, SLOT(OnSourceDataAvailable(const qint16*,int,int,qlonglong)),
+            Qt::UniqueConnection);
     connect(m_panelDataSource, SIGNAL(Source0Activated(bool)), m_dataSource, SLOT(SetSource0(bool)), Qt::UniqueConnection);
     connect(m_panelDataSource, SIGNAL(Source1Activated(bool)), m_dataSource, SLOT(SetSource1(bool)), Qt::UniqueConnection);
     connect(m_panelDataSource, SIGNAL(ExternalTriggerChanged(bool)), m_dataSource, SLOT(SetExternalTrigger(bool)), Qt::UniqueConnection);
@@ -560,7 +562,7 @@ void MainWindow::OnSliceNumberChanged(int nSlice)
 
 void MainWindow::OnScan(bool autoRecordToCache)
 {
-    m_dataSource->setProperty("ignore_overwrite", !m_client->IsConnected());
+    m_dataSource->SetIgnoreOverwrite(!m_client->IsConnected());
     DoScan(DataProcessor::PM_Scan, autoRecordToCache);
 }
 
@@ -633,7 +635,8 @@ void MainWindow::DoScan(int nProcessMode, bool autoRecordToCache)
         m_dataRecorder->SetStartFrame(m_dataHandler->GetCurrentSourceFrame()+1);
         m_dataRecorder->Start();
         connect(m_dataHandler, SIGNAL(ProcessedDataReady(const float*,int,int,qlonglong)),
-                m_dataRecorder, SLOT(OnProcessedDataAvailable(const float*,int,int,qlonglong)), Qt::UniqueConnection);
+                m_dataRecorder, SLOT(OnProcessedDataAvailable(const float*,int,int,qlonglong)),
+                Qt::ConnectionType(Qt::UniqueConnection|Qt::QueuedConnection));
     }
     m_dataSource->Scan(Global::ptr()->GetScanMode());
     m_bScanning = true;
@@ -755,7 +758,7 @@ void MainWindow::OnRecord(bool bManualStart)
 
         connect(m_dataHandler, SIGNAL(ProcessedDataReady(const float*,int,int,qlonglong)),
                 m_dataRecorder, SLOT(OnProcessedDataAvailable(const float*,int,int,qlonglong)),
-                Qt::ConnectionType(Qt::UniqueConnection));
+                Qt::ConnectionType(Qt::UniqueConnection|Qt::QueuedConnection));
     }
     if (nDataFormat == 1 || nDataFormat == 2)
     {
@@ -817,6 +820,7 @@ void MainWindow::StopRecorder(bool bManual)
     m_dataRecorder->Stop();
     m_rawdataRecorder->Stop();
     m_bRecording = false;
+    qDebug() << "Recorder stopped";
 }
 
 void MainWindow::OnReference()
