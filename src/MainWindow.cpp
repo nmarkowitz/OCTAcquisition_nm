@@ -774,7 +774,7 @@ void MainWindow::OnRecord(bool bManualStart)
                 m_rawdataRecorder, SLOT(OnSourceDataAvailable(const qint16*,int,int,qlonglong)),
                 Qt::ConnectionType(Qt::UniqueConnection|Qt::QueuedConnection));
     }
-    qDebug() << "**************start " << QDateTime::currentDateTime();
+//    qDebug() << "**************start " << QDateTime::currentDateTime();
     m_bRecording = true;
     if (!m_bScanning)
         OnScan(false);
