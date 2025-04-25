@@ -53,7 +53,7 @@ public slots:
     void OnRecord(bool bManualStart = true);
     void OnAutoRecord()
     {
-        OnRecord(true);
+        OnRecord(false);
     }
 
     void OnStop(bool bManual = true);
