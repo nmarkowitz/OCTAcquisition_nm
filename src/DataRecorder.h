@@ -84,7 +84,6 @@ private:
     int         m_nSurfaceFindingOffset;
     bool        m_bSaveSurfaceFinding;
     bool        m_bSaveCropped3DVolume;
-
     float*      m_dataFocus;
 
     NiftiWriter    m_niftiWriter;

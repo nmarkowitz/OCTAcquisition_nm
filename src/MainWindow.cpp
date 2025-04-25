@@ -645,6 +645,7 @@ void MainWindow::DoScan(int nProcessMode, bool autoRecordToCache)
 void MainWindow::OnRecord(bool bManualStart)
 {
     qDebug() << "***** start requested. " << m_timerElapsed.elapsed() << "ms since last stop";
+
     m_bScanRequestedFromClient = false;
     m_bMaxFrameReached = false;
     m_dataSource->SetRecording(true);
@@ -990,7 +991,7 @@ void MainWindow::OnRecorderStopped()
                 m_nVolumesToSave--;
                 if (m_nVolumesToSave > 0)
                 {
-                    QTimer::singleShot(0, this, SLOT(OnAutoRecord()));
+                    QTimer::singleShot(200, this, SLOT(OnAutoRecord()));
                 }
             }
             else
@@ -998,7 +999,7 @@ void MainWindow::OnRecorderStopped()
                 if (m_bScanRequestedFromClient)
                 {
                     m_bScanRequestedFromClient = false;
-                    QTimer::singleShot(0, this, SLOT(OnAutoRecord()));
+                    QTimer::singleShot(200, this, SLOT(OnAutoRecord()));
                 }
             }
             qDebug() << "saving completed";
@@ -1135,8 +1136,10 @@ void MainWindow::OnScanRequestedFromClient(bool b2ndAngle)
 {
     setProperty("request_from_client", true);
     setProperty("2nd_angle", b2ndAngle);
+    qDebug() << "Received scan request from stage";
     if (!m_dataRecorder->IsRecording() && !m_rawdataRecorder->IsRecording())
     {
+    //    qDebug() << "Scan now";
         OnRecord();
     }
     else

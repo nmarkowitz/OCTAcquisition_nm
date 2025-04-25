@@ -53,14 +53,14 @@ public slots:
     void OnRecord(bool bManualStart = true);
     void OnAutoRecord()
     {
-        OnRecord(false);
+        OnRecord(true);
     }
 
     void OnStop(bool bManual = true);
-    void OnAutoStop()
-    {
-        OnStop(false);
-    }
+    // void OnAutoStop()
+    // {
+    //     OnStop(false);
+    // }
 
     void OnReference();
     void OnFocus();

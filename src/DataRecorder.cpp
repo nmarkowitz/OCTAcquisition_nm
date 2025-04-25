@@ -235,7 +235,7 @@ void DataRecorder::FillBuffer(const float *data, int data_size, int frame_number
         mp->m_bDualSource = m_bDualSource;
         // Call allocate AFTER above settings
         mp->Allocate(m_nSizeX, m_nFrameTarget, m_nSizeZ, data_size);
-        connect(mp, SIGNAL(VolumeProcessed(qlonglong)), SLOT(OnVolumeProcessed(qlonglong))); //, Qt::QueuedConnection);
+        connect(mp, SIGNAL(VolumeProcessed(qlonglong)), SLOT(OnVolumeProcessed(qlonglong)), Qt::QueuedConnection);
         connect(mp, SIGNAL(Error(QString)), SIGNAL(Error(QString)));
         connect(mp, SIGNAL(MapsSaved(QStringList,qlonglong)), SIGNAL(MapsSaved(QStringList)));
         connect(mp, SIGNAL(MapsSaved(QStringList,qlonglong)), SLOT(OnMapSaved(QStringList,qlonglong))); //, Qt::QueuedConnection);
@@ -353,8 +353,8 @@ void DataRecorder::WriteFrame(const char* buffer, int nFrameSizeInBytes, int nfr
 
     if (m_nFrameTarget > 0 && m_nFrameCount >= m_nFrameTarget)
     {    
-        if (m_bOutput2DMapOnly)
-            QThread::msleep(1000);
+        // if (m_bOutput2DMapOnly)
+        //     QThread::msleep(1000);
 
         Stop();
 

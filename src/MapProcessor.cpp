@@ -73,7 +73,7 @@ MapProcessor::MapProcessor(QObject *parent) : QObject(parent),
     m_dataAIP(NULL), m_dataMIP(NULL), m_dataOrientation(NULL), m_dataRetardance(NULL), m_dataFocus(NULL),
     m_dataSurfaceFinding(NULL), m_dataCropped3D(NULL), m_dataCropped3DFocus(NULL)
 {
-    connect(this, SIGNAL(FrameDataReady(int)), SLOT(ProcessFrame(int)));
+    connect(this, SIGNAL(FrameDataReady(int)), SLOT(ProcessFrame(int)), Qt::QueuedConnection);
     connect(this, SIGNAL(MapSavingRequested()), SLOT(DoWriteProcessedMaps()));
 }
 
@@ -406,7 +406,8 @@ void MapProcessor::ProcessFrame(int nFrame)
             if (m_bSaveSurfaceFinding)
                 m_dataSurfaceFinding[nFrame*m_nX+i] = surface[i];
         }
-   //     qDebug() << nStart << nEnd;
+        if (nStart <= 0 || nEnd >= 1000)
+            qDebug() << nStart << nEnd;
         for (int k = nStart; k < nEnd; k++)
         {
             double dval = p[k*m_nX + i];
