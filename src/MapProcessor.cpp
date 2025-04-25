@@ -596,7 +596,7 @@ void MapProcessor::ProcessFrame(int nFrame)
     if (m_nCounter >= m_nFrames)
     {
         // Save and emit finish signal
-     //   qDebug() << "******* to save map" << m_scanId;
+        qDebug() << "******* to save map" << m_scanId;
         WriteProcessedMaps();
         emit VolumeProcessed(m_scanId);
     }
