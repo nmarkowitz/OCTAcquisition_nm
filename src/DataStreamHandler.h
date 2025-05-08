@@ -22,7 +22,7 @@ public:
 
 signals:
     void ProcessingRequested(const qint16* ptr, int nsize, int frame_number, qlonglong scanId);
-    void ProcessedDataReady(const float* buffer, int nsize, int frame_number, qlonglong scanId);
+    void ProcessedDataReady(const float* buffer, int nsize, int frame_number, qlonglong scanId, bool second_angle);
     void DisplayDataReady(const float* buffer, int nsize, int frame_number);
     void OneDDataReady(const qint16* rawdata, const float* data, int nSize, int frame_number);
     void SourceDataBufferReady(const qint16* ptr, int nsize, int frame_number, qlonglong scanId);
@@ -30,7 +30,7 @@ signals:
 
 public slots:
     void OnSourceDataAvailable(const qint16* ptr, int nsize, int frame_number, qlonglong scanId);
-    void OnFrameProcessed(const float* ptr, int nsize, int frame_number, qlonglong scanId);
+    void OnFrameProcessed(const float* ptr, int nsize, int frame_number, qlonglong scanId, bool second_angle);
     void ReleaseAllBuffers();
     void SetDataInfo(const QVariantMap& info);
     void Reset();

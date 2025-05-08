@@ -474,7 +474,6 @@ void DataProcessor::Process()
     m_bBusy = false;
 }
 
-
 void DataProcessor::ProcessFrame()
 {
     int N = m_nSizeZ;

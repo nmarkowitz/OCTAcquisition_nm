@@ -107,7 +107,7 @@ void DataProcessors::OnProcessedDataAvailable(const float *buffer, int nSize, in
         }
         float* local_buffer = m_buffers[(nIndex++)%m_buffers.size()];
         memcpy(local_buffer, buffer, sizeof(float)*nSize);
-        emit ProcessedDataAvailable(local_buffer, nSize, nFrame, nScanId);
+        emit ProcessedDataAvailable(local_buffer, nSize, nFrame, nScanId, property("SecondAngle").toBool());
         QMutexLocker ml(&m_mutex);
         if (!m_idleProcessors.contains(p))
             m_idleProcessors << p;
@@ -155,6 +155,8 @@ void DataProcessors::SetDataInfo(const QVariantMap& info_in)
     QVariantMap info = info_in;
     if (info.contains("ProcessMode"))
         SetMode(info["ProcessMode"].toInt());
+
+    setProperty("SecondAngle", info_in.value("SecondAngle"));
 
     for (int i = 0; i < m_processors.size(); i++)
     {

@@ -105,7 +105,7 @@ void DataStreamHandler::OnSourceDataAvailable(const qint16 *ptr, int nsize, int 
         emit MaxFrameReached();
 }
 
-void DataStreamHandler::OnFrameProcessed(const float* ptr, int nsize, int frame_number, qlonglong scanId)
+void DataStreamHandler::OnFrameProcessed(const float* ptr, int nsize, int frame_number, qlonglong scanId, bool second_angle)
 {
     if (m_bStopped)
         return;
@@ -125,7 +125,7 @@ void DataStreamHandler::OnFrameProcessed(const float* ptr, int nsize, int frame_
             QMutexLocker ml(&m_mutex);
             m_bufferProcessed << buffer;
             bBufferAvailable = true;
-            emit ProcessedDataReady(buffer, nsize, frame_number, scanId);
+            emit ProcessedDataReady(buffer, nsize, frame_number, scanId, second_angle);
         }
     }
 
@@ -137,7 +137,7 @@ void DataStreamHandler::OnFrameProcessed(const float* ptr, int nsize, int frame_
         m_bufferProcessed.removeAt(0);
         memcpy(oldest, ptr, nsize*sizeof(float));
         m_bufferProcessed << oldest;
-        emit ProcessedDataReady(oldest, nsize, frame_number, scanId);
+        emit ProcessedDataReady(oldest, nsize, frame_number, scanId, second_angle);
     }
 
     if (m_nProcessedFrame < frame_number)

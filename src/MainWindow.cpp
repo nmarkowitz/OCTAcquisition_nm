@@ -130,8 +130,8 @@ MainWindow::MainWindow(QWidget *parent) :
     m_threadDataProcessors.setPriority(QThread::HighPriority);
     connect(m_dataHandler, SIGNAL(ProcessingRequested(const qint16*,int,int,qlonglong)),
             m_dataProcessors, SLOT(OnSourceDataAvailable(const qint16*,int,int,qlonglong)));
-    connect(m_dataProcessors, SIGNAL(ProcessedDataAvailable(const float*,int,int,qlonglong)),
-            m_dataHandler, SLOT(OnFrameProcessed(const float*,int,int,qlonglong)));
+    connect(m_dataProcessors, SIGNAL(ProcessedDataAvailable(const float*,int,int,qlonglong, bool)),
+            m_dataHandler, SLOT(OnFrameProcessed(const float*,int,int,qlonglong, bool)));
 
     connect(m_dataHandler, SIGNAL(MaxFrameReached()), SLOT(OnDataSourceMaxFrameReached()), Qt::QueuedConnection);
 
@@ -578,6 +578,7 @@ void MainWindow::UpdateSecondAngleInfo(QVariantMap& map)
         map["SizeX"] = map["SizeX2"];
         map["FovX"] = map["FovX2"];
         map["PixelSizeX"] = map["PixelSizeX2"];
+        map["SecondAngle"] = true;
     }
 }
 
@@ -634,8 +635,8 @@ void MainWindow::DoScan(int nProcessMode, bool autoRecordToCache)
         m_dataRecorder->SetDataInfo(map);
         m_dataRecorder->SetStartFrame(m_dataHandler->GetCurrentSourceFrame()+1);
         m_dataRecorder->Start();
-        connect(m_dataHandler, SIGNAL(ProcessedDataReady(const float*,int,int,qlonglong)),
-                m_dataRecorder, SLOT(OnProcessedDataAvailable(const float*,int,int,qlonglong)),
+        connect(m_dataHandler, SIGNAL(ProcessedDataReady(const float*,int,int,qlonglong,bool)),
+                m_dataRecorder, SLOT(OnProcessedDataAvailable(const float*,int,int,qlonglong,bool)),
                 Qt::ConnectionType(Qt::UniqueConnection|Qt::QueuedConnection));
     }
     m_dataSource->Scan(Global::ptr()->GetScanMode());
@@ -757,8 +758,8 @@ void MainWindow::OnRecord(bool bManualStart)
         m_dataRecorder->SetStartFrame(m_dataHandler->GetCurrentSourceFrame()+1);
         m_dataRecorder->Start();
 
-        connect(m_dataHandler, SIGNAL(ProcessedDataReady(const float*,int,int,qlonglong)),
-                m_dataRecorder, SLOT(OnProcessedDataAvailable(const float*,int,int,qlonglong)),
+        connect(m_dataHandler, SIGNAL(ProcessedDataReady(const float*,int,int,qlonglong,bool)),
+                m_dataRecorder, SLOT(OnProcessedDataAvailable(const float*,int,int,qlonglong,bool)),
                 Qt::ConnectionType(Qt::UniqueConnection|Qt::QueuedConnection));
     }
     if (nDataFormat == 1 || nDataFormat == 2)
@@ -813,8 +814,8 @@ void MainWindow::StopRecorder(bool bManual)
         m_dataRecorder->SetOutputFocus(false);
     }
 
-    disconnect(m_dataHandler, SIGNAL(ProcessedDataReady(const float*,int,int,qlonglong)),
-               m_dataRecorder, SLOT(OnProcessedDataAvailable(const float*,int,int,qlonglong)));
+    disconnect(m_dataHandler, SIGNAL(ProcessedDataReady(const float*,int,int,qlonglong,bool)),
+               m_dataRecorder, SLOT(OnProcessedDataAvailable(const float*,int,int,qlonglong,bool)));
     disconnect(m_dataHandler, SIGNAL(SourceDataBufferReady(const qint16*,int,int,qlonglong)),
                m_rawdataRecorder, SLOT(OnSourceDataAvailable(const qint16*,int,int,qlonglong)));
     m_dataHandler->Stop();

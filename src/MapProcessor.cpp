@@ -371,12 +371,13 @@ void MapProcessor::ProcessFrame(int nFrame)
     if (m_bUseSurfaceFinding)
     {
         surface = new float[m_nX];
+        int refine_range = property("SecondAngle").toBool()?100:250;
         if (m_bDualSource)
         //    FindSurface2DMultiValued(p+m_nX*zSize, surface, m_nX, zSize, 50, zSize-400);
-            SurfaceFind2D(p, surface, m_nX, zSize, 10, 500);
+            SurfaceFind2D(p, surface, m_nX, zSize, 10, 700, refine_range);
         else
         //    FindSurface2DMultiValued(p, surface, m_nX, zSize, 50, zSize-400);
-            SurfaceFind2D(p, surface, m_nX, zSize, 10, 500);
+            SurfaceFind2D(p, surface, m_nX, zSize, 10, 700, refine_range);
 
         // comment following line to turn off surface finding display
             // emit SurfaceFindingDataAvailable(surface, m_nX, nOffset, nDepth);

@@ -36,7 +36,7 @@ signals:
 public slots:
     void Start();
     void Stop();
-    void OnProcessedDataAvailable(const float* buffer, int nSize, int frame_number, qlonglong scan_id);
+    void OnProcessedDataAvailable(const float* buffer, int nSize, int frame_number, qlonglong scan_id, bool second_angle);
     void OnSourceDataAvailable(const qint16* buffer, int nSize, int frame_number, qlonglong scan_id);
     void SetDataInfo(const QVariantMap& map);
     void SetStartFrame(int n)
@@ -58,7 +58,7 @@ private slots:
 private:
     void ProcessMapWriteQueue();
     void WriteFrame(const char* buffer, int nFrameSizeInBytes, int nframe);
-    void FillBuffer(const float* data, int data_size, int frame_number, qlonglong scan_id);
+    void FillBuffer(const float* data, int data_size, int frame_number, qlonglong scan_id, bool second_angle);
 
     QString     m_strFilename;
     long long   m_nFrameCount;
@@ -85,6 +85,8 @@ private:
     bool        m_bSaveSurfaceFinding;
     bool        m_bSaveCropped3DVolume;
     float*      m_dataFocus;
+    float*      m_dataFocus2;
+    bool        m_bSecondAngle;
 
     NiftiWriter    m_niftiWriter;
     NiftiWriter    m_mapWriter;

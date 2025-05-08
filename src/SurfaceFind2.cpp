@@ -58,12 +58,12 @@ void WriteMap(const QString& fn, float* data, int nX, int nY)
     writer.Close();
 }
 
-void SurfaceFind2D(float* data_in, float* surface_out, int nDimX, int nDimY, int nStart, int nEnd)
+void SurfaceFind2D(float* data_in, float* surface_out, int nDimX, int nDimY, int nStart, int nEnd, int refine_range)
 {
     static int nCnt = 150;
     bool bToSave = (nCnt == 150);
 
-    int refine_range = 70;
+    // for tilted angle, change refine_range to 150
     float* data = new float[nDimX*nDimY];
     SmoothFilter2D(data_in, data, nDimX, nDimY, 5); //original call to SmoothFilter2D
     //SmoothFilter2D(data_in, data, nDimX, nDimY, 25);
@@ -109,9 +109,12 @@ void SurfaceFind2D(float* data_in, float* surface_out, int nDimX, int nDimY, int
 
     // find max indices using refined range
     memset(max_val, 0, sizeof(float)*nDimX);
+    int j_start = t-refine_range;
+    if (j_start < 0)
+        j_start = 0;
     for (int i = 0; i < nDimX; i++)
     {
-        for (int j = t-refine_range; j < nDimY-nStart; j++)
+        for (int j = j_start; j < nDimY-nStart; j++)
         {
             float val = diff[j*nDimX+i];
             if (max_val[i] < val)

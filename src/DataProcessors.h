@@ -22,7 +22,7 @@ public:
     void InitializeAll();
 
 signals:
-    void ProcessedDataAvailable(const float* buffer, int nSize, int nFrame, qlonglong scan_id);
+    void ProcessedDataAvailable(const float* buffer, int nSize, int nFrame, qlonglong scan_id, bool second_angle);
     void ReferenceReady();
     void FocusDataAvailable(float* data, int nsize);
     void SurfaceDataAvailable(float* data, int size, int start, int end);
