@@ -59,6 +59,11 @@
      </item>
      <item>
       <property name="text">
+       <string>Swept Source Digitizer</string>
+      </property>
+     </item>
+     <item>
+      <property name="text">
        <string>Telesto2</string>
       </property>
      </item>

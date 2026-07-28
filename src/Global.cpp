@@ -61,7 +61,7 @@ void Global::Initialize()
         mSettingsGeneral["FocusLayerDepth"] = 5;
         mSettingsGeneral["FocusLayerOffset"] = 25;
     }
-
+    mSettingsGeneral["Save12BitRaw"] = false;
 
     mSettingsScanPattern = s.value("Settings/ScanPattern").toMap();
     mSettingsScanPattern["AutoStop3D"] = true;

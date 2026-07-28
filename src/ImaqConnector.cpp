@@ -64,7 +64,6 @@ void ImaqConnector::ReleaseDataBuffers()
     data =  NULL;
 }
 
-
 QString ImaqConnector::GetErrorMessage()
 {
     if (m_nErrorCode < 0)
@@ -77,12 +76,6 @@ QString ImaqConnector::GetErrorMessage()
     }
     else
         return "";
-}
-
-// do not use
-bool ImaqConnector::IsActive()
-{
-    return false;
 }
 
 bool ImaqConnector::SetScanInfo(const QVariantMap &info)

@@ -403,12 +403,14 @@ void MapProcessor::ProcessFrame(int nFrame)
                 nEnd = (int)surface[i]+nOffset;
             else
                 nEnd = zSize-50;
-            nStart = qMax(0, nEnd-nDepth);
+            nStart = qMax(0, nEnd-nDepth);            
+            if (nEnd > zSize)
+                nEnd = zSize-1;
             if (m_bSaveSurfaceFinding)
                 m_dataSurfaceFinding[nFrame*m_nX+i] = surface[i];
         }
-        if (nStart <= 0 || nEnd >= 1000)
-            qDebug() << nStart << nEnd;
+//        if (nStart <= 0 || nEnd >= 1000)
+//            qDebug() << nStart << nEnd;
         for (int k = nStart; k < nEnd; k++)
         {
             double dval = p[k*m_nX + i];
@@ -458,6 +460,8 @@ void MapProcessor::ProcessFrame(int nFrame)
                 else
                     nEnd = zSize-50;
                 nStart = qMax(0, nEnd-nDepth);
+                if (nEnd > zSize)
+                    nEnd = zSize-1;
             }
             for (int k = nStart; k < nEnd; k++)
             {
@@ -485,6 +489,8 @@ void MapProcessor::ProcessFrame(int nFrame)
                 else
                     nEnd = zSize-50;
                 nStart = qMax(0, nEnd-nDepth);
+                if (nEnd > zSize)
+                    nEnd = zSize-1;
             }
             for (int k = nStart; k < nEnd; k++)
             {
@@ -562,6 +568,8 @@ void MapProcessor::ProcessFrame(int nFrame)
                 nStart = m_nFocusOffset;
             nStart = qMax(0, nStart);
             nEnd = qMin(zSize, nStart+m_nFocusDepth);
+        //    if (i == 100)
+        //    qDebug() << focus[i] << nStart << nEnd;
             for (int k = nStart; k < nEnd; k++)
             {
                 if (m_bOutputComplex)

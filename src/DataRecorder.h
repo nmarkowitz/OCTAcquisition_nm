@@ -7,6 +7,7 @@
 #include <QMutex>
 #include <QMap>
 #include <QThread>
+#include "Raw12BitWriter.h"
 
 #define PROCESSOR_THREAD_NUM    12
 
@@ -69,6 +70,7 @@ private:
     int         m_nCropX0, m_nCropX1, m_nCropY0, m_nCropY1;
     int         m_nFrameTarget;
     bool        m_bRawData;
+    bool        m_bSave12BitRaw;
     int         m_nStartFrame;
     bool        m_bEmitStopSignal;
     bool        m_bDualSource;
@@ -87,10 +89,12 @@ private:
     float*      m_dataFocus;
     float*      m_dataFocus2;
     bool        m_bSecondAngle;
+    bool        m_bSaveCroppedByFocus;
 
     NiftiWriter    m_niftiWriter;
     NiftiWriter    m_mapWriter;
-    NiftiHeader     m_niftiHeader;
+    NiftiHeader    m_niftiHeader;
+    Raw12BitWriter m_raw12BitWriter;
     QMutex      m_mutex;
 
     QMap<qlonglong, MapProcessor*>    m_mapProcessors;

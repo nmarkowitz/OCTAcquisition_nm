@@ -29,6 +29,7 @@
 #include "DataSourceSimulatorDual.h"
 #include "DualCamera.h"
 #include "DualCameraMonkey.h"
+#include "SweptSourceDigitizer.h"
 #include "PanelFocusDepth.h"
 #include "WindowMapView.h"
 #include "Telesto2.h"
@@ -37,6 +38,8 @@
 #include <QDateTime>
 #include "DialogConnectServer.h"
 #include "DataTransferClient.h"
+#include <QJsonDocument>
+#include <QFile>
 
 MainWindow::MainWindow(QWidget *parent) :
     QMainWindow(parent),
@@ -188,6 +191,7 @@ MainWindow::MainWindow(QWidget *parent) :
     if (v.isValid())
         m_viewMaps->restoreGeometry(v.toByteArray());
 
+    Global::mSettingsScanPattern.remove("SecondAngle");
     m_panelScanPattern->SetSettings(Global::mSettingsScanPattern);
     m_panelAveraging->SetSettings(Global::mSettingsAveraging);
     m_panelProcessing->SetSettings(Global::mSettingsProcessing);
@@ -273,6 +277,8 @@ void MainWindow::OnDataSourceChanged(const QString &name)
             m_mapDataSources[lowername] = new DataSourceSimulatorDual;
         else if (lowername == "dual camera monkey")
             m_mapDataSources[lowername] = new DualCameraMonkey;
+        else if (lowername == "swept source digitizer")
+            m_mapDataSources[lowername] = new SweptSourceDigitizer;
         else if (lowername == "dual camera")
             m_mapDataSources[lowername] = new DualCamera;
         else if (lowername == "telesto2")
@@ -573,12 +579,12 @@ void MainWindow::UpdateSecondAngleInfo(QVariantMap& map)
     {
         b2ndAngle = property("2nd_angle").toBool();
     }
+    map["SecondAngle"] = b2ndAngle;
     if (b2ndAngle)
     {
         map["SizeX"] = map["SizeX2"];
         map["FovX"] = map["FovX2"];
         map["PixelSizeX"] = map["PixelSizeX2"];
-        map["SecondAngle"] = true;
     }
 }
 
@@ -690,7 +696,7 @@ void MainWindow::OnRecord(bool bManualStart)
     {
         nNum = 0;
         QStringList filters;
-        filters << "*.nii";
+        filters << "*.nii" << "*.raw";
         QFileInfoList list = QDir(Global::mSettingsGeneral["DatasetFolder"].toString()).entryInfoList(filters, QDir::Files, QDir::Time);
         if (list.size() > 0)
         {
@@ -749,10 +755,22 @@ void MainWindow::OnRecord(bool bManualStart)
     QString fn_extra;
     if (m_client->IsConnected())
         fn_extra = m_client->property("filename_string").toString();
+
+    bool bKeepNum = true;
+    if (fn_extra.contains("mosaic_"))
+    {
+        QStringList strs = fn_extra.split("_", Qt::SkipEmptyParts);
+        if (strs.size() >= 4)
+            fn_extra = strs.mid(0,4).join("_");
+        bKeepNum = false;
+    }
     if (nDataFormat == 0 || nDataFormat == 2)
     {
         map["RawData"] = false;
-        map["Filename"] = QString("%1%2processed_%3.nii").arg(prefix).arg(fn_extra.isEmpty()?"":(fn_extra)+"_").arg(nNum, 4, 10, QChar('0'));
+        if (bKeepNum)
+            map["Filename"] = QString("%1%2processed_%3.nii").arg(prefix).arg(fn_extra.isEmpty()?"":(fn_extra)+"_").arg(nNum, 4, 10, QChar('0'));
+        else
+            map["Filename"] = QString("%1%2processed.nii").arg(prefix).arg(fn_extra.isEmpty()?"":(fn_extra)+"_");
         qDebug() << map["Filename"].toString();
         m_dataRecorder->SetDataInfo(map);
         m_dataRecorder->SetStartFrame(m_dataHandler->GetCurrentSourceFrame()+1);
@@ -765,7 +783,8 @@ void MainWindow::OnRecord(bool bManualStart)
     if (nDataFormat == 1 || nDataFormat == 2)
     {
         map["RawData"] = true;
-        map["Filename"] = QString("%1%2spectral_%3.nii").arg(prefix).arg(fn_extra.isEmpty()?"":(fn_extra)+"_").arg(nNum, 4, 10, QChar('0'));
+        map["Filename"] = QString("%1%2spectral_%3.%4").arg(prefix).arg(fn_extra.isEmpty()?"":(fn_extra)+"_")
+                              .arg(nNum, 4, 10, QChar('0')).arg(map["Save12BitRaw"].toBool()?"raw":"nii");
         qDebug() << map["Filename"].toString();
         m_rawdataRecorder->SetDataInfo(map);
         m_rawdataRecorder->SetStartFrame(m_dataHandler->GetCurrentSourceFrame()+1);
@@ -775,6 +794,21 @@ void MainWindow::OnRecord(bool bManualStart)
         connect(m_dataHandler, SIGNAL(SourceDataBufferReady(const qint16*,int,int,qlonglong)),
                 m_rawdataRecorder, SLOT(OnSourceDataAvailable(const qint16*,int,int,qlonglong)),
                 Qt::ConnectionType(Qt::UniqueConnection|Qt::QueuedConnection));
+
+        if (map["Save12BitRaw"].toBool() && bManualStart)
+        {
+            QFile file(prefix+"raw_info.json");
+            if (file.open(QIODevice::WriteOnly | QIODevice::Text))
+            {
+                QVariantMap info = map;
+                info.remove("Filename");
+                info["StartTime"] = QDateTime::currentDateTime();
+                file.write(QJsonDocument::fromVariant(info).toJson());
+                file.close();
+            }
+            else
+                qDebug() << "Could not save raw info to json file";
+        }
     }
 //    qDebug() << "**************start " << QDateTime::currentDateTime();
     m_bRecording = true;
@@ -899,7 +933,8 @@ bool MainWindow::UpdateScanInfo(const QVariantMap& info_in)
     info["SecondCamera"] = m_dataSource->IsSourceOn(1);
     if (qobject_cast<Telesto2*>(m_dataSource) ||
         qobject_cast<DualCamera*>(m_dataSource) ||
-        qobject_cast<DualCameraMonkey*>(m_dataSource))
+        qobject_cast<DualCameraMonkey*>(m_dataSource) ||
+        qobject_cast<SweptSourceDigitizer*>(m_dataSource))
         info["SourceType"] = 1;
     else
         info["SourceType"] = 0;

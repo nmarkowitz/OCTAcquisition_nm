@@ -50,7 +50,7 @@
 DataProcessor::DataProcessor(QObject *parent) :
     QObject(parent),
     m_nFrames(1),
-    m_nSizeZ(1024),
+    m_nSizeZ(1152),
     m_nSizeX(512),
     Bscan_Orig(NULL),
     Bscan_New(NULL),
@@ -60,7 +60,7 @@ DataProcessor::DataProcessor(QObject *parent) :
     Bscan_dispcomp(NULL),
     DispComp(NULL),
     m_nCropBegin(0),
-    m_nCropEnd(1023),
+    m_nCropEnd(1151),
     m_nMode(PM_Reference),
     m_nThreads(1),
     m_bReferenceReady(false),
@@ -251,42 +251,10 @@ void DataProcessor::OnSourceDataReceived(const qint16* data, int nSize, int nFra
 {
     QElapsedTimer t;
     t.start();
-    if (m_bDualSource)
-    {
-        for (int i = 0; i < nSize/2; i++)
-            Bscan_Orig[i] = data[i];
-
-        int nDataSize = nSize/2;
-        for (int j = 0; j < m_nSizeX; j++)
-        {
-            for (int i = 0; i < m_nSizeZ/2; i++)
-            {
-                int nOffset = j*m_nSizeZ;
-                Bscan_Orig[nOffset+i+nDataSize] = data[nOffset+m_nSizeZ-1-i+nDataSize];
-                Bscan_Orig[nOffset+m_nSizeZ-1-i+nDataSize] = data[nOffset+i+nDataSize];
-            }
-        }
+    // Just copying the data, flip operation removed (JG 5/13/26)
+    for (int i = 0; i < nSize; i++) {
+        Bscan_Orig[i] = data[i];
     }
-    else if (m_bSecondCamera)
-    {
-        for (int i = 0; i < nSize; i++)
-            Bscan_Orig[i] = data[i];
-        for (int j = 0; j < m_nSizeX; j++)
-        {
-            for (int i = 0; i < m_nSizeZ/2; i++)
-            {
-                int nOffset = j*m_nSizeZ;
-                Bscan_Orig[nOffset+i] = data[nOffset+m_nSizeZ-1-i];
-                Bscan_Orig[nOffset+m_nSizeZ-1-i] = data[nOffset+i];
-            }
-        }
-    }
-    else
-    {
-        for (int i = 0; i < nSize; i++)
-            Bscan_Orig[i] = data[i];
-    }
-
     m_nFrame = nFrame;
     m_nScanId = nScanId;
     Process();
@@ -436,6 +404,7 @@ void DataProcessor::PreCache()
 {
     int N = m_nSizeZ;
     int M = m_nSizeX;
+
     Resample_Lambda (N, DispCoeff, &Lambda_Old, &Lambda_New);
 
     //    /* for cubic interpoation */
@@ -446,8 +415,12 @@ void DataProcessor::PreCache()
     //        S[i].preCacheXnew(N,Lambda_New);
     //    }
 
+
+
     /* for linear interpoation */
+    //JG 6/25/26 commented out, loading from python pre-calib
     LinInterp_Cache (N, Lambda_Old, Lambda_New, &XC, &Interval_0);
+
 }
 
 void DataProcessor::Process()
@@ -483,8 +456,9 @@ void DataProcessor::ProcessFrame()
     SubtractReference();
 
     /* Interpolate data*/
-    LinInterp_Eval (N, M, XC, Interval_0, Bscan_Orig, &Bscan_New);
-
+    LinInterp_Eval (N, M, XC, Interval_0, Bscan_Orig, &Bscan_New); //k-clock not fully linear, added fitted coefficients to generic (JG 6/24/26)
+    // For swept source system, k-clock means we are already linear in k-space so no interpolation needed (JG 5/13/26)
+    //memcpy(Bscan_New, Bscan_Orig, N * M * sizeof(float)* (m_bDualSource?2:1));
     /* Performing the Fourier Transform of 1 Bscan to get the profile */
     /* Profile is the data to be displayed */
     PerformDispersionCompensation (N, M, Bscan_New, DispComp, &Bscan_dispcomp);
@@ -766,15 +740,17 @@ void DataProcessor::PerformFFT_Bscan_complex (int N, int M, fftwf_complex* Bscan
 void DataProcessor::Resample_Lambda(int N, float DispCoeff, float** Lambda_Old,
                                     float** Lambda_New)
 {
-    switch (m_nSourceType)
-    {
-    case 1:
-        Resample_Lambda_dual_cam(N, DispCoeff, Lambda_Old, Lambda_New);
-        break;
-    default:
-        Resample_Lambda_generic(N, DispCoeff, Lambda_Old, Lambda_New);
-        break;
-    }
+    // switch (m_nSourceType)
+    // {
+    // case 1:
+    //     Resample_Lambda_dual_cam(N, DispCoeff, Lambda_Old, Lambda_New);
+    //     break;
+    // default:
+    //     Resample_Lambda_generic(N, DispCoeff, Lambda_Old, Lambda_New);
+    //     break;
+    // }
+    // Ensure we use for Swept source system
+    Resample_Lambda_SweptSource(N, DispCoeff, Lambda_Old, Lambda_New);
 }
 
 
@@ -862,7 +838,50 @@ void DataProcessor::Resample_Lambda_dual_cam (int N, float DispCoeff, float** La
     delete[] Lambda_Old1;
     delete[] Lambda_Old2;
 }
+void DataProcessor::Resample_Lambda_SweptSource(int N, float DispCoeff, float** Lambda_Old, float** Lambda_New)
+{
+    // This is now just a placeholder,
+    // The actual resampling is loaded here from previous calibration
+    QString filePath_Old = "D:\\SweptSourcePreliminaryData\\2026_06_18_ManyPeaks\\output\\intpX.bin";
+    QString filePath_New = "D:\\SweptSourcePreliminaryData\\2026_06_18_ManyPeaks\\output\\intpXp.bin";
+    QFile file_old(filePath_Old);
+    QFile file_new(filePath_New);
+    if (!file_old.open(QIODevice::ReadOnly)) {
+        qWarning() << "Could not open intpX file for reading:" << file_old.errorString();
+        return;
+    }
+    QByteArray fileData_Old = file_old.readAll();
+    file_old.close();
+    if (!file_new.open(QIODevice::ReadOnly)) {
+        qWarning() << "Could not open intpXp file for reading:" << file_new.errorString();
+        return;
+    }
+    QByteArray fileData_New = file_new.readAll();
+    file_new.close();
+    const char* rawBuffer = fileData_Old.constData();
+    const float* floatArray_Old = reinterpret_cast<const float*>(rawBuffer);
+    rawBuffer = fileData_New.constData();
+    const float* floatArray_New = reinterpret_cast<const float*>(rawBuffer);
+     qDebug() << "N var" << N;
+     qDebug() << "m_nSizeZ" << m_nSizeZ;
+    for(int i = 0; i<m_nSizeZ ;i++) {
+        (*Lambda_Old)[i] = floatArray_Old[i];
+        (*Lambda_New)[i] = floatArray_New[i];
 
+    }
+    if (IsDualSource()) {
+        for(int i = 0; i<m_nSizeZ ;i++) {
+            (*Lambda_Old)[i+N] = floatArray_Old[i];
+            (*Lambda_New)[i+N] = floatArray_New[i];
+        }
+    }
+    float val_Old = floatArray_Old[1];
+    qDebug() << "intpX index" << 1 << "value:" << val_Old;
+    float val_New = floatArray_New[1];
+    qDebug() << "intpXp index" << 1 << "value:" << val_New;
+
+
+}
 
 /***************************************************************************/
 /***************************************************************************/
@@ -879,11 +898,22 @@ void DataProcessor::Resample_Lambda_generic(int N, float DispCoeff, float** Lamb
 //   c = -5.2475 * pow(10,-7);
 //    d = 1.4272 * pow(10,-10);
 //    e = -3.0765 * pow(10,-14);
-    a = 0.00056064;
-    b = 0.0013815;
-    c = -4.9967 * pow(10,-7);
-    d = 1.1992 * pow(10,-10);
-    e = -1.9745 * pow(10,-14);
+    // a = 0.00056064;
+    // b = 0.0013815;
+    // c = -4.9967 * pow(10,-7);
+    // d = 1.1992 * pow(10,-10);
+    // e = -1.9745 * pow(10,-14);
+    // a = 1.013088311023628e+01; Attempt 1 JG
+    // b = 1.812286541341087e+00;
+    // c = 6.376638964680675e-06;
+    // d = -1.074855047143880e-08;
+    // e = 5.127790349079668e-12;
+    a = 4.607963288321004e+00; // Attempt 2 JG
+    b = 5.532853515063028e-01;
+    c = 2.013365758540857e-06;
+    d = -9.184321574635957e-10;
+    e = -1.740427769796688e-13;
+
 
     for ( i = 0; i < N; i++ )
     {

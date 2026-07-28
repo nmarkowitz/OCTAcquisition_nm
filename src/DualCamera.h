@@ -13,8 +13,6 @@ public:
 
     QString GetErrorMessage();
 
-    bool IsActive();
-
     bool HasDualSource()
     {
         return true;

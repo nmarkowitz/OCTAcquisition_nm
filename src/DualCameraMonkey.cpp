@@ -156,14 +156,6 @@ QString DualCameraMonkey::GetErrorMessage()
 }
 
 //---------------------------------------------------------------------
-// IsActive: (Not used) Returns false.
-//---------------------------------------------------------------------
-bool DualCameraMonkey::IsActive()
-{
-    return false;
-}
-
-//---------------------------------------------------------------------
 // SetScanInfo: Processes scan information from a QVariantMap and updates internal parameters.
 //---------------------------------------------------------------------
 bool DualCameraMonkey::SetScanInfo(const QVariantMap &info)

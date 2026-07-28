@@ -15,7 +15,10 @@ include( qtsingleapplication/qtsingleapplication.pri )
 
 SOURCES += main.cpp\
     ImageProcessor.cpp \
+    IoBuffer.cpp \
         MainWindow.cpp \
+    Raw12BitWriter.cpp \
+    SweptSourceDigitizer.cpp \
     WidgetToolBox.cpp \
     PanelScanPattern.cpp \
     PanelAveraging.cpp \
@@ -65,6 +68,9 @@ SOURCES += main.cpp\
 
 HEADERS  += MainWindow.h \
     ImageProcessor.h \
+    IoBuffer.h \
+    Raw12BitWriter.h \
+    SweptSourceDigitizer.h \
     WidgetToolBox.h \
     PanelScanPattern.h \
     PanelAveraging.h \
@@ -137,9 +143,12 @@ RESOURCES += \
 LIBS += -L"C:\Program Files\Teledyne DALSA\Sapera\Lib\Win64" \
         -L"E:/src/OCTAcquisition/sw/NI/C/lib64/msvc" \
         -L"e:\src\OCTAcquisition\sw\vtk5.10.1_x64\lib\vtk-5.10" -L"e:\src\OCTAcquisition\sw\nifti2.0.0_x64\lib" \
-        -L"e:\src\OCTAcquisition\sw\zlib_x64\lib"  -L"e:\src\OCTAcquisition\sw\fftw3_x64"
+        -L"e:\src\OCTAcquisition\sw\zlib_x64\lib"  -L"e:\src\OCTAcquisition\sw\fftw3_x64" \
+        -L"E:\src\OCTAcquisition\sw\Sapera\Lib\Win64" -L"C:\AlazarTech\ATS-SDK\25.1.0\Samples_C\Library\x64"
 INCLUDEPATH += "QVTKWidget" "e:\src\OCTAcquisition\sw\vtk5.10.1_x64\include\vtk-5.10" \
-                "e:\src\OCTAcquisition\sw\fftw3_x64" "e:\src\OCTAcquisition\sw\nifti2.0.0_x64\include\nifti"
+                "e:\src\OCTAcquisition\sw\fftw3_x64" "e:\src\OCTAcquisition\sw\nifti2.0.0_x64\include\nifti" \
+                "E:\src\OCTAcquisition\sw\Sapera\Classes\Basic" "E:\src\OCTAcquisition\sw\Sapera\Include" \
+                "C:\AlazarTech\ATS-SDK\25.1.0\Samples_C\Include"
 
 #INCLUDEPATH += "C:/Program Files (x86)/National Instruments/Shared/ExternalCompilerSupport/C/include"
 INCLUDEPATH += "E:\src\OCTAcquisition\sw\NI\C\Include"
@@ -158,4 +167,4 @@ LIBS += -lNIDAQmx -limaq -lvtkverdict -lvtkGraphics -lvtkmetaio -lvtkpng -lvtkzl
     -lvtksqlite -lvtkImaging -lvtkFiltering -lvtkCommon -lvtksys \
     -lvtkGenericFiltering -lvtkexoIIc -lvtkNetCDF -lvtkVolumeRendering \
     -lvtkRendering -lvtkftgl -lvtkWidgets -lvtkHybrid -lvtkIO -lvtkDICOMParser \
-    -llibfftw3f-3 -lniftiio -lznz -lzlib -lSapClassBasic #/NODEFAULTLIB:LIBCMT
+    -llibfftw3f-3 -lniftiio -lznz -lzlib -lSapClassBasic -lATSApi #/NODEFAULTLIB:LIBCMT

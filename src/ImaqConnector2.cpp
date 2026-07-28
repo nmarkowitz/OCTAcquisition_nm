@@ -82,12 +82,6 @@ QString ImaqConnector2::GetErrorMessage()
         return "";
 }
 
-// do not use
-bool ImaqConnector2::IsActive()
-{
-    return false;
-}
-
 bool ImaqConnector2::SetScanInfo(const QVariantMap &info)
 {
     DataSource::SetScanInfo(info);

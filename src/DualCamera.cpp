@@ -137,12 +137,6 @@ QString DualCamera::GetErrorMessage()
         return "";
 }
 
-// do not use
-bool DualCamera::IsActive()
-{
-    return false;
-}
-
 bool DualCamera::SetScanInfo(const QVariantMap &info)
 {
     DataSource::SetScanInfo(info);

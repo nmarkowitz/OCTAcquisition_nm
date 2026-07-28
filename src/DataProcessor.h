@@ -50,7 +50,7 @@ protected:
     virtual void Resample_Lambda (int, float, float**, float** );
     void Resample_Lambda_generic (int, float, float**, float** );
     void Resample_Lambda_dual_cam (int, float, float**, float** );
-
+    void Resample_Lambda_SweptSource(int , float, float**, float**);
     void Mean_Bscan (int, int, float*, float**);
     void Subtract_Reference (int, int, float**, float*);
 

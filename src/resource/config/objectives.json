@@ -54,6 +54,12 @@
 			"volt_x": 158.9,
 			"volt_y": 173.4,
 			"dispersion_compensation": ""
+		},
+		{
+			"name": "SweptSource_LSM03_air_only",
+			"volt_x": 1284.5,
+			"volt_y": 1377.2,
+			"dispersion_compensation": "DispersionCompensation_Swept_LSM03_Air_REDO0_12.txt"
 		}
    ]
 }

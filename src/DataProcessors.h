@@ -7,7 +7,7 @@
 #include <QVariantMap>
 #include <QMutex>
 
-#define NUM_OF_PROCESSORS   128
+#define NUM_OF_PROCESSORS   256
 
 class DataProcessor;
 class QThread;

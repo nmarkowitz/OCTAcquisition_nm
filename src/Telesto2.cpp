@@ -117,12 +117,6 @@ QString Telesto2::GetErrorMessage()
         return "";
 }
 
-// do not use
-bool Telesto2::IsActive()
-{
-    return false;
-}
-
 bool Telesto2::SetScanInfo(const QVariantMap &info)
 {
     DataSource::SetScanInfo(info);

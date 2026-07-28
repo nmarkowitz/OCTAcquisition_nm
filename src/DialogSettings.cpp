@@ -77,6 +77,7 @@ void DialogSettings::SetSettings(const QVariantMap &map)
     ui->checkBoxShowMenuBar->setChecked(map["ShowMenuBar"].toBool());
     ui->comboBoxProbeConfigurations->setCurrentText(map["ProbeConfiguration"].toString());
     ui->checkBoxSaveComplexData->setChecked(map["SaveComplexData"].toBool());
+    ui->checkBoxSave12BitData->setChecked(map["Save12BitRaw"].toBool());
     ui->checkBoxSave2DMapOnly->setChecked(map["Save2DMapOnly"].toBool());
     ui->checkBoxUseSurfaceFinding->setChecked(map["UseSurfaceFinding"].toBool());
     if (map["StorageFormat"].toInt() == 1)
@@ -85,6 +86,12 @@ void DialogSettings::SetSettings(const QVariantMap &map)
         ui->checkBoxSaveComplexData->setVisible(false);
         ui->checkBoxSave2DMapOnly->setChecked(false);
         ui->checkBoxSave2DMapOnly->setEnabled(false);
+        ui->checkBoxSave12BitData->setVisible(true);
+    }
+    else if (map["StorageFormat"].toInt() == 0)
+    {
+        ui->checkBoxSave12BitData->setVisible(false);
+        ui->checkBoxSaveComplexData->setVisible(true);
     }
     ui->checkBoxDrawPixelAspectRatio->setChecked(map["DrawPixelAspectRatio"].toBool());
     ui->widgetSurfaceFinding->setVisible(map["UseSurfaceFinding"].toBool());
@@ -122,6 +129,7 @@ QVariantMap DialogSettings::GetSettings()
     map["ProbeConfiguration"] = ui->comboBoxProbeConfigurations->itemData(
                 ui->comboBoxProbeConfigurations->currentIndex());
     map["SaveComplexData"] = ui->checkBoxSaveComplexData->isChecked();
+    map["Save12BitRaw"] = ui->checkBoxSave12BitData->isChecked();
     map["Save2DMapOnly"] = ui->checkBoxSave2DMapOnly->isChecked();
     map["DrawPixelAspectRatio"] = ui->checkBoxDrawPixelAspectRatio->isChecked();
     map["UseSurfaceFinding"] = ui->checkBoxUseSurfaceFinding->isChecked();
@@ -156,6 +164,7 @@ void DialogSettings::OnComboStorageFormat(int n)
     }
     ui->checkBoxSaveComplexData->setVisible(n != 1);
     ui->checkBoxSave2DMapOnly->setEnabled(n != 1);
+    ui->checkBoxSave12BitData->setVisible(n != 0);
 }
 
 void DialogSettings::OnCheckBoxSave2DMapOnly(bool b)

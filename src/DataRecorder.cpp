@@ -21,6 +21,7 @@ DataRecorder::DataRecorder(QObject *parent) : QObject(parent),
     m_nFrameCount(0),
     m_nFrameTarget(0),
     m_bRawData(false),
+    m_bSave12BitRaw(false),
     m_nStartFrame(-1),
     m_bEmitStopSignal(true),
     m_bDualSource(false),
@@ -65,23 +66,58 @@ void DataRecorder::ClearMapProcessors()
     m_mapProcessors.clear();
 }
 
+void LoadRawNifti(const QString& fn, int nBytes, void* buffer)
+{
+    FILE* fp = fopen(qPrintable(fn), "rb");
+    if (fp)
+    {
+        fseek(fp, 352, SEEK_SET);
+        fread(buffer, nBytes, 1, fp);
+        fclose(fp);
+    }
+}
+
 void DataRecorder::Start()
 {
     if (!m_bOutput2DMapOnly || m_bRawData)
     {
-        if (m_niftiWriter.Open(qPrintable(m_strFilename), m_niftiHeader))
-        {
-            if (m_bOutputFocus)
-            {
-
-            }
-        }
+        bool bSuccess = false;
+        if (m_bRawData && m_bSave12BitRaw)
+            bSuccess = m_raw12BitWriter.Open(qPrintable(m_strFilename), m_nSizeX*m_nSizeZ*(m_bDualSource?2:1), m_nFrameTarget);
         else
+        {
+            bSuccess = m_niftiWriter.Open(qPrintable(m_strFilename), m_niftiHeader);
+            // if (m_bOutputFocus)
+            // {
+
+            // }
+        }
+        if (!bSuccess)
         {
             Stop();
             emit Error("Can not open file to save");
             qDebug() << "Can not open file to save";
             return;
+        }
+    }
+    if (!m_bRawData && m_bSaveCroppedByFocus)
+    {
+        QString fn = (m_bSecondAngle?"e://focus2nd.nii":"e://focus.nii");
+        if (QFile::exists(fn))
+        {
+            float* focus = NULL;
+            if (!m_bSecondAngle && !m_dataFocus)
+            {
+                focus = m_dataFocus = new float[m_nSizeX*m_niftiHeader.dim[3]];
+            }
+            else if (m_bSecondAngle && !m_dataFocus2)
+            {
+                focus = m_dataFocus2 = new float[m_nSizeX*m_niftiHeader.dim[3]];
+            }
+            if (focus)
+            {
+                LoadRawNifti(fn, sizeof(float)*m_nSizeX*m_niftiHeader.dim[3], focus);
+            }
         }
     }
     m_nFrameCount = 0;
@@ -107,19 +143,25 @@ void DataRecorder::Stop()
 //        //    m_niftiWriter.Close();
         emit StopRequested();
     }
+    else if (m_raw12BitWriter.IsOpen())
+    {
+        emit StopRequested();
+    }
     if (m_bOutputFocus && !m_bRawData)
     {
         float* focus = m_bSecondAngle?m_dataFocus2:m_dataFocus;
         DataProcessor ps;
-        ps.FocusFittingOnY(focus, m_niftiHeader.dim[1], m_niftiHeader.dim[3], focus);
+        ps.FocusFittingOnY(focus, m_nSizeX, m_niftiHeader.dim[3], focus);
         m_niftiWriter.UpdateSliceData(focus, 1, 0);
         // save the focus
         NiftiWriter w;
         NiftiHeader h2 = m_niftiHeader;
         h2.dim[0] = 2;
+        h2.dim[1] = m_nSizeX;
         h2.dim[2] = h2.dim[3];
         h2.dim[3] = 1;
-        QString fn = Global::mSettingsGeneral["DatasetFolder"].toString() + (m_bSecondAngle?"/focus2nd.nii":"/focus.nii");
+        QString fn; // Global::mSettingsGeneral["DatasetFolder"].toString() + (m_bSecondAngle?"/focus2nd.nii":"/focus.nii");
+        fn = (m_bSecondAngle?"e://focus2nd.nii":"e://focus.nii");
         fn.replace("/", "\\");
         w.Open(qPrintable(fn), h2);
         w.WriteDataBlock(focus, h2.dim[1]*h2.dim[2]*sizeof(float), 0);
@@ -132,6 +174,7 @@ void DataRecorder::Stop()
 void DataRecorder::DoClose()
 {
     m_niftiWriter.Close();
+    m_raw12BitWriter.Close();
 }
 
 //void DataRecorder::WriteProcessedMaps()
@@ -251,7 +294,7 @@ void DataRecorder::FillBuffer(const float *data, int data_size, int frame_number
         mp->m_strFilename = m_strFilename;
         mp->m_niftiHeader = m_niftiHeader;
         // call this last:
-        mp->SetFocusSettings(m_mapDatasetInfo, m_dataFocus);
+        mp->SetFocusSettings(m_mapDatasetInfo, m_bSecondAngle?m_dataFocus2:m_dataFocus);
         mp->setProperty("SecondAngle", second_angle);
         qDebug() << "active map processors:" << m_mapProcessors.count();
     }
@@ -351,10 +394,15 @@ void DataRecorder::WriteFrame(const char* buffer, int nFrameSizeInBytes, int nfr
     else
     {
         if (!m_bOutput2DMapOnly || m_bRawData)
-            m_niftiWriter.WriteDataBlock(buffer, nFrameSizeInBytes, nframe);
+        {
+            if (m_bRawData && m_bSave12BitRaw)
+                m_raw12BitWriter.WriteFrameData(buffer, nframe);
+            else
+                m_niftiWriter.WriteDataBlock(buffer, nFrameSizeInBytes, nframe);
+        }
 
         if (m_bOutputFocus)
-            memcpy(m_dataFocus + nframe*m_niftiHeader.dim[1], buffer, sizeof(float)*m_niftiHeader.dim[1]);
+            memcpy((m_bSecondAngle?m_dataFocus2:m_dataFocus) + nframe*m_nSizeX, buffer, sizeof(float)*m_nSizeX);
     }
     m_nFrameCount++;
 
@@ -381,6 +429,7 @@ void DataRecorder::SetDataInfo(const QVariantMap &map)
     int nScanMode = Global::ptr()->GetScanMode();
     m_bCropping = map.contains("Cropping");
     m_bRawData = map["RawData"].toBool();
+    m_bSave12BitRaw = map["Save12BitRaw"].toBool();
     m_bOutputFocus = (!m_bRawData && map["OutputFocus"].toBool());
     m_nSizeX = map["SizeX"].toInt();
     m_nAScanRepeats = map["AScanAveraging"].toInt();
@@ -405,7 +454,9 @@ void DataRecorder::SetDataInfo(const QVariantMap &map)
     m_bOutput2DMapOnly = false;
     if (nScanMode == Global::Mode3D)
         m_bOutput2DMapOnly = map["Save2DMapOnly"].toBool();
-    if (m_bSaveCropped3DVolume || map["SaveCroppedVolumeFocus"].toBool() || map["SaveCroppedVolumeFixed"].toBool())
+
+    m_bSaveCroppedByFocus = map["SaveCroppedVolumeFocus"].toBool();
+    if (m_bSaveCropped3DVolume || m_bSaveCroppedByFocus || map["SaveCroppedVolumeFixed"].toBool())
         m_bOutput2DMapOnly = true;
 
     m_bSecondAngle = map["SecondAngle"].toBool();
@@ -456,6 +507,7 @@ void DataRecorder::SetDataInfo(const QVariantMap &map)
 
     if (m_bCropping)
     {
+        qDebug() << "cropping";
         QVariantMap crop = map["Cropping"].toMap();
         m_nCropX0 = crop["CropX0"].toInt();
         m_nCropX1 = crop["CropX1"].toInt();
@@ -471,13 +523,13 @@ void DataRecorder::SetDataInfo(const QVariantMap &map)
         {
             if (m_dataFocus2)
                 delete[] m_dataFocus2;
-            m_dataFocus2 = new float[m_niftiHeader.dim[1]*m_niftiHeader.dim[3]];
+            m_dataFocus2 = new float[m_nSizeX*m_niftiHeader.dim[3]];
         }
         else
         {
             if (m_dataFocus)
                 delete[] m_dataFocus;
-            m_dataFocus = new float[m_niftiHeader.dim[1]*m_niftiHeader.dim[3]];
+            m_dataFocus = new float[m_nSizeX*m_niftiHeader.dim[3]];
         }
     }
 

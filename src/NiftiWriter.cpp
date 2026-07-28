@@ -76,7 +76,6 @@ bool NiftiWriter::GetHeader(NiftiHeader *header)
 
 bool NiftiWriter::WriteDataBlock(const void* buffer_in, long long nsize, int nframe)
 {
-//    return true;
     if (!m_fp)
         return false;
 

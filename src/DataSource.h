@@ -22,8 +22,6 @@ public:
     explicit DataSource(const QString& name, QObject *parent = 0);
     ~DataSource();
 
-    virtual bool IsActive() = 0;
-
     QVariantMap GetZInfo()
     {
         QVariantMap map;
@@ -179,6 +177,7 @@ protected:
     int     m_nALineExtra;
     int     m_nBLineExtra;
     short int** m_bufferList;
+    unsigned short int* m_bufferUnsigned;
     int     m_nTargetFrame;
 
     bool    m_bExternalTrigger;

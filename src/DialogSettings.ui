@@ -6,7 +6,7 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>470</width>
+    <width>527</width>
     <height>1016</height>
    </rect>
   </property>
@@ -23,20 +23,10 @@
       <string>Dataset and Export</string>
      </property>
      <layout class="QGridLayout" name="gridLayout">
-      <item row="0" column="0">
-       <widget class="QLabel" name="label">
+      <item row="1" column="2">
+       <widget class="QPushButton" name="pushButtonChangeExportFolder">
         <property name="text">
-         <string>Dataset Folder</string>
-        </property>
-       </widget>
-      </item>
-      <item row="0" column="1">
-       <widget class="QLineEdit" name="lineEditDatasetFolder"/>
-      </item>
-      <item row="2" column="0">
-       <widget class="QLabel" name="labelExportDataFormat">
-        <property name="text">
-         <string>One Click Export Data Format</string>
+         <string>Change</string>
         </property>
        </widget>
       </item>
@@ -72,33 +62,21 @@
         </item>
        </widget>
       </item>
-      <item row="3" column="0">
-       <widget class="QLabel" name="labelExportSliceDirection">
+      <item row="5" column="1">
+       <widget class="QCheckBox" name="checkBoxSaveComplexData">
         <property name="text">
-         <string>One Click Export Slice Direction</string>
+         <string>Save complex processed data</string>
         </property>
        </widget>
       </item>
-      <item row="3" column="1" colspan="2">
-       <widget class="QComboBox" name="comboBoxExportSliceDirection">
-        <property name="focusPolicy">
-         <enum>Qt::ClickFocus</enum>
+      <item row="0" column="1">
+       <widget class="QLineEdit" name="lineEditDatasetFolder"/>
+      </item>
+      <item row="0" column="0">
+       <widget class="QLabel" name="label">
+        <property name="text">
+         <string>Dataset Folder</string>
         </property>
-        <item>
-         <property name="text">
-          <string>YZ Slice</string>
-         </property>
-        </item>
-        <item>
-         <property name="text">
-          <string>XZ Slice</string>
-         </property>
-        </item>
-        <item>
-         <property name="text">
-          <string>XY Slice (enface)</string>
-         </property>
-        </item>
        </widget>
       </item>
       <item row="4" column="0">
@@ -130,10 +108,49 @@
         </item>
        </widget>
       </item>
-      <item row="0" column="2">
-       <widget class="QPushButton" name="pushButtonChangeDatasetFolder">
+      <item row="3" column="1" colspan="2">
+       <widget class="QComboBox" name="comboBoxExportSliceDirection">
+        <property name="focusPolicy">
+         <enum>Qt::ClickFocus</enum>
+        </property>
+        <item>
+         <property name="text">
+          <string>YZ Slice</string>
+         </property>
+        </item>
+        <item>
+         <property name="text">
+          <string>XZ Slice</string>
+         </property>
+        </item>
+        <item>
+         <property name="text">
+          <string>XY Slice (enface)</string>
+         </property>
+        </item>
+       </widget>
+      </item>
+      <item row="2" column="0">
+       <widget class="QLabel" name="labelExportDataFormat">
         <property name="text">
-         <string>Change</string>
+         <string>One Click Export Data Format</string>
+        </property>
+       </widget>
+      </item>
+      <item row="7" column="0" colspan="2">
+       <widget class="QCheckBox" name="checkBoxOpenImageViewer">
+        <property name="text">
+         <string>Open default image viewer after one click export</string>
+        </property>
+       </widget>
+      </item>
+      <item row="1" column="1">
+       <widget class="QLineEdit" name="lineEditExportFolder"/>
+      </item>
+      <item row="6" column="1">
+       <widget class="QCheckBox" name="checkBoxSave12BitData">
+        <property name="text">
+         <string>Save 12-bit raw data</string>
         </property>
        </widget>
       </item>
@@ -144,27 +161,17 @@
         </property>
        </widget>
       </item>
-      <item row="1" column="1">
-       <widget class="QLineEdit" name="lineEditExportFolder"/>
+      <item row="3" column="0">
+       <widget class="QLabel" name="labelExportSliceDirection">
+        <property name="text">
+         <string>One Click Export Slice Direction</string>
+        </property>
+       </widget>
       </item>
-      <item row="1" column="2">
-       <widget class="QPushButton" name="pushButtonChangeExportFolder">
+      <item row="0" column="2">
+       <widget class="QPushButton" name="pushButtonChangeDatasetFolder">
         <property name="text">
          <string>Change</string>
-        </property>
-       </widget>
-      </item>
-      <item row="5" column="1" colspan="2">
-       <widget class="QCheckBox" name="checkBoxSaveComplexData">
-        <property name="text">
-         <string>Save complex processed data</string>
-        </property>
-       </widget>
-      </item>
-      <item row="7" column="0" colspan="2">
-       <widget class="QCheckBox" name="checkBoxOpenImageViewer">
-        <property name="text">
-         <string>Open default image viewer after one click export</string>
         </property>
        </widget>
       </item>

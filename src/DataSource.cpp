@@ -26,7 +26,8 @@ DataSource::DataSource(const QString& name, QObject *parent) : QObject(parent),
     m_bExternalTriggerEnabled(true),
     m_nScanId(0),
     m_bRecording(false),
-    m_bOutputCombinedOnly(false)
+    m_bOutputCombinedOnly(false),
+    m_bufferUnsigned(NULL)
 {
     m_bActiveSource[0] = true;
     m_bActiveSource[1] = false;
@@ -49,6 +50,11 @@ void DataSource::ReleaseDataBuffers()
         }
         delete[] m_bufferList;
         m_bufferList = NULL;
+    }
+    if (m_bufferUnsigned)
+    {
+        delete[] m_bufferUnsigned;
+        m_bufferUnsigned = NULL;
     }
 }
 
@@ -139,4 +145,5 @@ void DataSource::ReallocateBuffers()
     {
         m_bufferList[i] = new short[m_nZSize*m_nXSize*(IsDualSourceOn()?2:1)];
     }
+    m_bufferUnsigned = new unsigned short[m_nZSize*m_nXSize*(IsDualSourceOn()?2:1)];
 }

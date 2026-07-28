@@ -12,8 +12,6 @@ public:
 
     QString GetErrorMessage();
 
-    bool IsActive();
-
 signals:
 
 public slots:

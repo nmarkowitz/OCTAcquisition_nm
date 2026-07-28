@@ -99,7 +99,8 @@ void WidgetOneDView::SetData(const qint16 *raw, const float *processed, int nsiz
     {
         for (int i = 0; i < nsize*2; i++)
         {
-            y2[i] = raw[nsize*2-i-1+nsize*2];
+            //y2[i] = raw[nsize*2-i-1+nsize*2];
+            y2[i] = raw[i+nsize*2];
         }
         for (int i = 0; i < nsize; i++)
         {
