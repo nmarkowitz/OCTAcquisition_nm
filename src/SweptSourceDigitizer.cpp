@@ -9,6 +9,15 @@
 #include "AlazarApi.h"
 #include "IoBuffer.h"
 #include <QElapsedTimer>
+#include <QCoreApplication>
+#include <QDate>
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QMutexLocker>
+#include <QTextStream>
+#include <vector>
 
 /*
  * Swept-source acquisition pipeline
@@ -67,8 +76,10 @@ static double Max_V_survey = 3;
 static double Min_V_survey = -3;
 static int Line_survey = 200;
 
-// NI-DAQ task handles: analog galvo output, digital B-line trigger, and optional SLD output.
-static TaskHandle gMasterAOtaskHandle = 0, gSlaveChtaskHandle = 0, DOHandle4SLD = 0; //DO chan added by BL
+// NI-DAQ task handles: scan outputs, TTL timestamp inputs, and stage handshake lines.
+static TaskHandle gMasterAOtaskHandle = 0, gSlaveChtaskHandle = 0, DOHandle4SLD = 0;
+static TaskHandle gTimeStampCh1 = 0, gTimeStampCh2 = 0, gArmTTL = 0;
+static TaskHandle stageReady = 0, RunStrip = 0;
 // Acquisition geometry and legacy buffer counters shared with the run loop.
 static Int32        AcqWinWidth;
 static Int32        AcqWinHeight;
@@ -83,6 +94,56 @@ static U32 systemId = 1;
 static U32 boardId = 1;
 static HANDLE boardHandle = NULL;
 static U32 bytesPerBuffer = 0;
+
+static const double TTL_TIMEBASE_HZ = 100e6;
+static const double TTL_INV_TIMEBASE = 1.0 / TTL_TIMEBASE_HZ;
+
+// Owns one timestamp CSV. DAQ callbacks append rows while an external scan runs.
+struct TimeStampWriter
+{
+    QFile file;
+    QTextStream out;
+    quint64 index;
+
+    TimeStampWriter() : index(1)
+    {
+    }
+
+    bool open(const QString& filePath)
+    {
+        QDir().mkpath(QFileInfo(filePath).absolutePath());
+        file.setFileName(filePath);
+        if (!file.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Append))
+            return false;
+
+        out.setDevice(&file);
+        out.setCodec("UTF-8");
+        out.setRealNumberNotation(QTextStream::ScientificNotation);
+        out.setRealNumberPrecision(9);
+        index = 1;
+        out << "index (pulse #), clock (tick #), time since strip start (sec)\n";
+        out.flush();
+        return true;
+    }
+
+    void writeRow(quint32 tick, double seconds)
+    {
+        out << index << ',' << tick << ',' << seconds << '\n';
+        ++index;
+    }
+
+    void close()
+    {
+        if (out.device())
+            out.flush();
+        out.setDevice(NULL);
+        if (file.isOpen())
+        {
+            file.flush();
+            file.close();
+        }
+    }
+};
 
 // Legacy stimulus timing values; currently not consumed by the active setup path.
 static float64 initialDelay = 1;
@@ -102,7 +163,11 @@ SweptSourceDigitizer::SweptSourceDigitizer(QObject *parent) :
     DataSource("Swept Source Digitizer", parent),
     m_nErrorCode(0),
     m_buffer(NULL),
-    m_bPhaseCorrection(false)
+    m_bPhaseCorrection(false),
+    m_invHz(TTL_INV_TIMEBASE),
+    m_tick0(0),
+    m_haveT0(false),
+    m_ttlConfigured(false)
 {
     // Start with both digitizer channels disabled; the UI enables channel A,
     // channel B, or both before startup.
@@ -120,6 +185,10 @@ SweptSourceDigitizer::SweptSourceDigitizer(QObject *parent) :
     m_prevOpt.z_size = 0;
     m_prevOpt.active_source0 = false;
     m_prevOpt.active_source1 = false;
+
+    m_ttlLogPath = QDir::cleanPath(
+        QCoreApplication::applicationDirPath() + "/../../../resource/logs_TTLpulses");
+    qInfo().noquote() << "TTL log path:" << m_ttlLogPath;
 
     InitBoardHandle(); // Resolve the configured ATS board once for later API calls.
 }
@@ -310,10 +379,12 @@ void SweptSourceDigitizer::DoStartUp()
     int j = 0; // Linear waveform sample index.
     int A_line_actual, nx, ny, nxa; // Active width and derived X/Y/repeat indices.
     int A_line_extra = m_nALineExtra, B_line_extra = m_nBLineExtra;
+    const bool external = m_bExternalTriggerEnabled && m_bExternalTrigger;
 
 
     // reset ToStop flag
     m_bToStop = false;
+    m_ttlConfigured = false;
 
     if (m_bPhaseCorrection)
     {
@@ -618,6 +689,72 @@ void SweptSourceDigitizer::DoStartUp()
 
     qDebug() << "DAQ tasks configured";
 
+    if (external)
+    {
+        const char* counterCh1 = "Dev2/ctr1";
+        const char* counterCh2 = "Dev2/ctr2";
+        const char* counterArmInput = "/Dev2/PFI10";
+        const char* counterArmOutput = "Dev2/port2/line2";
+        const char* timebase = "/Dev2/100MHzTimebase";
+        const char* timestampInputCh1 = "/Dev2/PFI1";
+        const char* timestampInputCh2 = "/Dev2/PFI4";
+        const char* stageReadyLine = "Dev2/port2/line3";
+        const char* runStripLine = "Dev2/port0/line7";
+        const uInt64 bufferSamples = 100000;
+        const uInt32 writeEveryN = 1000;
+        uInt8 low = 0;
+
+        DAQmxErrChk(DAQmxCreateTask("TTL timestamps Ch1", &gTimeStampCh1));
+        DAQmxErrChk(DAQmxCreateTask("TTL timestamps Ch2", &gTimeStampCh2));
+        DAQmxErrChk(DAQmxCreateCICountEdgesChan(
+            gTimeStampCh1, counterCh1, "", DAQmx_Val_Rising, 0, DAQmx_Val_CountUp));
+        DAQmxErrChk(DAQmxCreateCICountEdgesChan(
+            gTimeStampCh2, counterCh2, "", DAQmx_Val_Rising, 0, DAQmx_Val_CountUp));
+        DAQmxErrChk(DAQmxSetCICountEdgesInitialCnt(gTimeStampCh1, counterCh1, 0));
+        DAQmxErrChk(DAQmxSetCICountEdgesInitialCnt(gTimeStampCh2, counterCh2, 0));
+
+        DAQmxErrChk(DAQmxCreateTask("Arm TTL timestamp counters", &gArmTTL));
+        DAQmxErrChk(DAQmxCreateDOChan(
+            gArmTTL, counterArmOutput, "", DAQmx_Val_ChanForAllLines));
+        DAQmxErrChk(DAQmxWriteDigitalLines(
+            gArmTTL, 1, 1, 10.0, DAQmx_Val_GroupByChannel, &low, NULL, NULL));
+
+        DAQmxErrChk(DAQmxSetArmStartTrigType(gTimeStampCh1, DAQmx_Val_DigEdge));
+        DAQmxErrChk(DAQmxSetDigEdgeArmStartTrigSrc(gTimeStampCh1, counterArmInput));
+        DAQmxErrChk(DAQmxSetDigEdgeArmStartTrigEdge(gTimeStampCh1, DAQmx_Val_Rising));
+        DAQmxErrChk(DAQmxSetArmStartTrigType(gTimeStampCh2, DAQmx_Val_DigEdge));
+        DAQmxErrChk(DAQmxSetDigEdgeArmStartTrigSrc(gTimeStampCh2, counterArmInput));
+        DAQmxErrChk(DAQmxSetDigEdgeArmStartTrigEdge(gTimeStampCh2, DAQmx_Val_Rising));
+
+        DAQmxErrChk(DAQmxSetCICountEdgesTerm(gTimeStampCh1, counterCh1, timebase));
+        DAQmxErrChk(DAQmxSetCICountEdgesTerm(gTimeStampCh2, counterCh2, timebase));
+        DAQmxErrChk(DAQmxCfgSampClkTiming(
+            gTimeStampCh1, timestampInputCh1, 1.0, DAQmx_Val_Rising,
+            DAQmx_Val_ContSamps, bufferSamples));
+        DAQmxErrChk(DAQmxCfgSampClkTiming(
+            gTimeStampCh2, timestampInputCh2, 1.0, DAQmx_Val_Rising,
+            DAQmx_Val_ContSamps, bufferSamples));
+
+        DAQmxErrChk(DAQmxRegisterEveryNSamplesEvent(
+            gTimeStampCh1, DAQmx_Val_Acquired_Into_Buffer, writeEveryN, 0,
+            &SweptSourceDigitizer::OnTTLBatchCh1, this));
+        DAQmxErrChk(DAQmxRegisterEveryNSamplesEvent(
+            gTimeStampCh2, DAQmx_Val_Acquired_Into_Buffer, writeEveryN, 0,
+            &SweptSourceDigitizer::OnTTLBatchCh2, this));
+
+        DAQmxErrChk(DAQmxCreateTask("Wait for stage ready", &stageReady));
+        DAQmxErrChk(DAQmxCreateDIChan(
+            stageReady, stageReadyLine, "", DAQmx_Val_ChanForAllLines));
+        DAQmxErrChk(DAQmxCreateTask("Tell stage to run strip", &RunStrip));
+        DAQmxErrChk(DAQmxCreateDOChan(
+            RunStrip, runStripLine, "", DAQmx_Val_ChanForAllLines));
+        DAQmxErrChk(DAQmxWriteDigitalLines(
+            RunStrip, 1, 1, 10.0, DAQmx_Val_GroupByChannel, &low, NULL, NULL));
+
+        m_ttlConfigured = true;
+        qDebug() << "TTL timestamp and stage-handshake tasks configured";
+    }
+
     /*********************************************/
     // Initialization of Alazar Digitizer Board
     /*********************************************/
@@ -868,10 +1005,12 @@ Error:
     // currently do not assign error, so they do not enter this cleanup branch.
     if (error)
     {
-        QString msg = "Error occured while starting up. ";
-        DisposeCameraBuffer();
+        DAQmxGetExtendedErrorInfo(errBuff, sizeof(errBuff));
+        QString msg = "Error occurred while starting up. ";
+        msg += errBuff;
 
         m_bToStop = true;
+        DoStop();
         qDebug() << msg;
         emit Error(msg);
     }
@@ -894,6 +1033,10 @@ void SweptSourceDigitizer::DoRun()
     char    errBuff[2048] = { '\0' };
     int bytesPerPixel = sizeof(Int16);
     int counter = 0; // Frame number emitted with DataAvailable.
+    const bool external = m_bExternalTriggerEnabled && m_bExternalTrigger;
+    uInt8 low = 0;
+    uInt8 high = 1;
+    QString runError;
     // Set the Buffer index to zero
     BufNum0 = 0;
     BufNum1 = 0;
@@ -902,19 +1045,88 @@ void SweptSourceDigitizer::DoRun()
 
     BOOL success = TRUE;
     RETURN_CODE retCode;
-    if (success)
-    {
-        retCode = AlazarStartCapture(boardHandle);
-        if (retCode != ApiSuccess)
-        {
-            printf("Error: AlazarStartCapture failed -- %s\n", AlazarErrorToText(retCode)); fflush(0);
-            success = FALSE;
-        }
-    }
-
     int nDataSizeInBytes = m_nZSize*A_line*sizeof(Int16); // Useful image bytes/channel.
     int nDataExtraInBytes = m_nZSize*m_nALineExtra*sizeof(Int16); // Flyback bytes to skip.
     int nDataSize = m_nZSize*A_line; // Useful samples/channel.
+
+    if (external)
+    {
+        if (!m_ttlConfigured || !gTimeStampCh1 || !gTimeStampCh2 ||
+            !gArmTTL || !stageReady || !RunStrip)
+        {
+            runError = "External TTL tasks were not configured during startup.";
+            goto Error;
+        }
+
+        m_invHz = TTL_INV_TIMEBASE;
+        m_tick0 = 0;
+        m_haveT0 = false;
+        m_pendingTicksCh2.clear();
+
+        QDir logDirectory(m_ttlLogPath);
+        if (!logDirectory.exists() && !logDirectory.mkpath("."))
+        {
+            runError = QString("Unable to create TTL log directory: %1").arg(m_ttlLogPath);
+            goto Error;
+        }
+
+        const QString day = QDate::currentDate().toString("yyyy_MM_dd");
+        if (!logDirectory.mkpath(day) || !logDirectory.cd(day))
+        {
+            runError = QString("Unable to create TTL date directory below: %1").arg(m_ttlLogPath);
+            goto Error;
+        }
+
+        const QString timestamp = QDateTime::currentDateTime().toString("yyyy_MM_dd__HH_mm_ss_zzz");
+        const QString filePathCh1 = logDirectory.absoluteFilePath(
+            QString("TTL_strip_%1_Ch1.csv").arg(timestamp));
+        const QString filePathCh2 = logDirectory.absoluteFilePath(
+            QString("TTL_strip_%1_Ch2.csv").arg(timestamp));
+
+        {
+            QMutexLocker locker(&m_ttlMutex);
+            m_ttlWriterCh1.reset(new TimeStampWriter());
+            m_ttlWriterCh2.reset(new TimeStampWriter());
+            if (!m_ttlWriterCh1->open(filePathCh1))
+            {
+                runError = QString("Unable to open TTL log: %1").arg(filePathCh1);
+            }
+            else if (!m_ttlWriterCh2->open(filePathCh2))
+            {
+                runError = QString("Unable to open TTL log: %1").arg(filePathCh2);
+            }
+        }
+        if (!runError.isEmpty())
+            goto Error;
+
+        qInfo().noquote() << "[TTL] Logging channel 1 to" << QDir::toNativeSeparators(filePathCh1);
+        qInfo().noquote() << "[TTL] Logging channel 2 to" << QDir::toNativeSeparators(filePathCh2);
+
+        // Start both counter tasks before issuing their common arm edge.
+        DAQmxErrChk(DAQmxStartTask(gTimeStampCh1));
+        DAQmxErrChk(DAQmxStartTask(gTimeStampCh2));
+        DAQmxErrChk(DAQmxWriteDigitalLines(
+            gArmTTL, 1, 1, 10.0, DAQmx_Val_GroupByChannel, &high, NULL, NULL));
+        QThread::msleep(1);
+        DAQmxErrChk(DAQmxWriteDigitalLines(
+            gArmTTL, 1, 1, 10.0, DAQmx_Val_GroupByChannel, &low, NULL, NULL));
+        qDebug() << "[TTL] Timestamp counters armed";
+    }
+    else
+    {
+        QMutexLocker locker(&m_ttlMutex);
+        if (m_ttlWriterCh1)
+        {
+            m_ttlWriterCh1->close();
+            m_ttlWriterCh1.reset();
+        }
+        if (m_ttlWriterCh2)
+        {
+            m_ttlWriterCh2->close();
+            m_ttlWriterCh2.reset();
+        }
+        m_pendingTicksCh2.clear();
+    }
 
     if (success)
     {
@@ -922,6 +1134,46 @@ void SweptSourceDigitizer::DoRun()
         INT64 bytesTransferred = 0; // Running transfer metric retained for diagnostics.
         U32 buffersPerAcquisition = B_line_total; // Legacy finite-run count; loop is stop-driven.
         U32 bufferIndex;
+
+        if (external)
+        {
+            qDebug() << "Waiting for active-low stage-ready signal";
+            DAQmxErrChk(DAQmxStartTask(stageReady));
+            while (!m_bToStop)
+            {
+                int32 samplesRead = 0;
+                uInt8 pinValue = 1;
+                DAQmxErrChk(DAQmxReadDigitalLines(
+                    stageReady, 1, 1.0, DAQmx_Val_GroupByChannel,
+                    &pinValue, 1, &samplesRead, NULL, NULL));
+                if (samplesRead == 1 && pinValue == 0)
+                    break;
+                QThread::msleep(5);
+            }
+
+            // Stop/cancel must never produce a new run-strip request.
+            if (m_bToStop)
+                return;
+
+            qDebug() << "Stage ready; arming swept-source acquisition";
+        }
+
+        // Arm the digitizer only after the external stage handshake completes,
+        // so its DMA ring cannot fill while the software is still waiting.
+        retCode = AlazarStartCapture(boardHandle);
+        if (retCode != ApiSuccess)
+        {
+            runError = QString("AlazarStartCapture failed: %1")
+                .arg(AlazarErrorToText(retCode));
+            goto Error;
+        }
+
+        if (external)
+        {
+            DAQmxErrChk(DAQmxWriteDigitalLines(
+                RunStrip, 1, 1, 10.0, DAQmx_Val_GroupByChannel, &high, NULL, NULL));
+            qDebug() << "Digitizer armed; starting swept-source acquisition";
+        }
 
         // Arm the slave first so it is ready when starting AO emits its start trigger.
         DAQmxErrChk(DAQmxStartTask(gSlaveChtaskHandle));
@@ -1098,6 +1350,12 @@ void SweptSourceDigitizer::DoRun()
             BufNum0 ++;
             BufNum1 ++;
 
+            if (external && counter == 1)
+            {
+                DAQmxErrChk(DAQmxWriteDigitalLines(
+                    RunStrip, 1, 1, 10.0, DAQmx_Val_GroupByChannel, &low, NULL, NULL));
+            }
+
             //     QThread::msleep(m_bFullSpeedMode?1:1);
         //  JG 5/4/26 Disabling this sleep, slows down 100 kHz swept source not sure if needed for other interfaces
             // Simply remove the sleep() call.
@@ -1105,15 +1363,126 @@ void SweptSourceDigitizer::DoRun()
     }
 Error:
     // Only DAQmx failures set error; stop all tasks before notifying the UI.
-    if (error)
+    if (error || !runError.isEmpty())
     {
-        QString msg;
+        QString msg = runError;
         if (!m_bToStop)
-            msg = "Error occured while collecting data. ";
+        {
+            if (!msg.isEmpty())
+                msg += " ";
+            msg += "Error occurred while collecting data. ";
+        }
+
+        if (DAQmxFailed(error))
+        {
+            DAQmxGetExtendedErrorInfo(errBuff, sizeof(errBuff));
+            msg += errBuff;
+        }
 
         DoStop();
         qDebug() << msg;
         emit Error(msg);
+    }
+}
+
+int32 CVICALLBACK SweptSourceDigitizer::OnTTLBatchCh1(
+    TaskHandle task, int32 type, uInt32 nSamples, void* callbackData)
+{
+    Q_UNUSED(type);
+    Q_UNUSED(nSamples);
+
+    SweptSourceDigitizer* self = static_cast<SweptSourceDigitizer*>(callbackData);
+    if (!self)
+        return 0;
+
+    uInt32 available = 0;
+    if (DAQmxGetReadAvailSampPerChan(task, &available) < 0 || available == 0)
+        return 0;
+
+    std::vector<uInt32> ticks(available);
+    int32 samplesRead = 0;
+    if (DAQmxReadCounterU32(
+            task, static_cast<int32>(ticks.size()), 0.0, &ticks[0],
+            static_cast<uInt32>(ticks.size()), &samplesRead, NULL) < 0 || samplesRead <= 0)
+    {
+        return 0;
+    }
+
+    ticks.resize(samplesRead);
+    self->RecordTimestampSamples(ticks, true);
+    return 0;
+}
+
+int32 CVICALLBACK SweptSourceDigitizer::OnTTLBatchCh2(
+    TaskHandle task, int32 type, uInt32 nSamples, void* callbackData)
+{
+    Q_UNUSED(type);
+    Q_UNUSED(nSamples);
+
+    SweptSourceDigitizer* self = static_cast<SweptSourceDigitizer*>(callbackData);
+    if (!self)
+        return 0;
+
+    uInt32 available = 0;
+    if (DAQmxGetReadAvailSampPerChan(task, &available) < 0 || available == 0)
+        return 0;
+
+    std::vector<uInt32> ticks(available);
+    int32 samplesRead = 0;
+    if (DAQmxReadCounterU32(
+            task, static_cast<int32>(ticks.size()), 0.0, &ticks[0],
+            static_cast<uInt32>(ticks.size()), &samplesRead, NULL) < 0 || samplesRead <= 0)
+    {
+        return 0;
+    }
+
+    ticks.resize(samplesRead);
+    self->RecordTimestampSamples(ticks, false);
+    return 0;
+}
+
+void SweptSourceDigitizer::RecordTimestampSamples(
+    const std::vector<uInt32>& ticks, bool channelOne)
+{
+    if (ticks.empty())
+        return;
+
+    QMutexLocker locker(&m_ttlMutex);
+
+    if (channelOne && !m_haveT0)
+    {
+        m_tick0 = ticks[0];
+        m_haveT0 = true;
+    }
+
+    if (!m_haveT0)
+    {
+        // Channel 2 may reach its callback before channel 1 establishes the
+        // shared strip origin. Retain those samples instead of timestamping
+        // them against an uninitialized origin.
+        m_pendingTicksCh2.insert(m_pendingTicksCh2.end(), ticks.begin(), ticks.end());
+        return;
+    }
+
+    TimeStampWriter* writer = channelOne ? m_ttlWriterCh1.get() : m_ttlWriterCh2.get();
+    if (writer)
+    {
+        for (size_t i = 0; i < ticks.size(); ++i)
+        {
+            const uInt32 elapsedTicks = ticks[i] - m_tick0;
+            writer->writeRow(ticks[i], static_cast<double>(elapsedTicks) * m_invHz);
+        }
+    }
+
+    if (channelOne && m_ttlWriterCh2 && !m_pendingTicksCh2.empty())
+    {
+        for (size_t i = 0; i < m_pendingTicksCh2.size(); ++i)
+        {
+            const uInt32 tick = m_pendingTicksCh2[i];
+            const uInt32 elapsedTicks = tick - m_tick0;
+            m_ttlWriterCh2->writeRow(tick, static_cast<double>(elapsedTicks) * m_invHz);
+        }
+        m_pendingTicksCh2.clear();
     }
 }
 
@@ -1140,6 +1509,15 @@ Error:
 
 void SweptSourceDigitizer::DoStop()
 {
+    uInt8 low = 0;
+
+    // Deassert the stage request before stopping or clearing any task.
+    if (RunStrip)
+    {
+        DAQmxWriteDigitalLines(
+            RunStrip, 1, 1, 10.0, DAQmx_Val_GroupByChannel, &low, NULL, NULL);
+    }
+
     // Abort DMA first so a run loop blocked in the ATS API can return.
     RETURN_CODE retCode = AlazarAbortAsyncRead(boardHandle);
     if (retCode != ApiSuccess)
@@ -1147,9 +1525,70 @@ void SweptSourceDigitizer::DoStop()
         printf("Error: AlazarAbortAsyncRead failed -- %s\n", AlazarErrorToText(retCode));
         fflush(0);
     }
-    // Keep DMA buffers alive while a recording still owns their data.
-    if (!m_bRecording)
-        DisposeCameraBuffer();
+    // Stop callbacks, drain sub-batch timestamp samples, then release counters.
+    if (gTimeStampCh1)
+    {
+        DAQmxRegisterEveryNSamplesEvent(
+            gTimeStampCh1, DAQmx_Val_Acquired_Into_Buffer, 0, 0, NULL, NULL);
+    }
+    if (gTimeStampCh2)
+    {
+        DAQmxRegisterEveryNSamplesEvent(
+            gTimeStampCh2, DAQmx_Val_Acquired_Into_Buffer, 0, 0, NULL, NULL);
+    }
+
+    if (gTimeStampCh1)
+        OnTTLBatchCh1(gTimeStampCh1, 0, 0, this);
+    if (gTimeStampCh2)
+        OnTTLBatchCh2(gTimeStampCh2, 0, 0, this);
+
+    if (gTimeStampCh1)
+    {
+        DAQmxStopTask(gTimeStampCh1);
+        DAQmxClearTask(gTimeStampCh1);
+        gTimeStampCh1 = 0;
+    }
+    if (gTimeStampCh2)
+    {
+        DAQmxStopTask(gTimeStampCh2);
+        DAQmxClearTask(gTimeStampCh2);
+        gTimeStampCh2 = 0;
+    }
+
+    {
+        QMutexLocker locker(&m_ttlMutex);
+
+        // If channel 1 produced no pulse, keep channel 2 data usable by falling
+        // back to its first observed tick as the relative origin.
+        if (!m_haveT0 && !m_pendingTicksCh2.empty())
+        {
+            m_tick0 = m_pendingTicksCh2[0];
+            m_haveT0 = true;
+        }
+        if (m_haveT0 && m_ttlWriterCh2)
+        {
+            for (size_t i = 0; i < m_pendingTicksCh2.size(); ++i)
+            {
+                const uInt32 tick = m_pendingTicksCh2[i];
+                const uInt32 elapsedTicks = tick - m_tick0;
+                m_ttlWriterCh2->writeRow(
+                    tick, static_cast<double>(elapsedTicks) * m_invHz);
+            }
+        }
+        m_pendingTicksCh2.clear();
+
+        if (m_ttlWriterCh1)
+        {
+            m_ttlWriterCh1->close();
+            m_ttlWriterCh1.reset();
+        }
+        if (m_ttlWriterCh2)
+        {
+            m_ttlWriterCh2->close();
+            m_ttlWriterCh2.reset();
+        }
+    }
+
     if (gMasterAOtaskHandle) {
         DAQmxStopTask(gMasterAOtaskHandle);
         DAQmxClearTask(gMasterAOtaskHandle);
@@ -1160,6 +1599,30 @@ void SweptSourceDigitizer::DoStop()
         DAQmxClearTask(gSlaveChtaskHandle);
         gSlaveChtaskHandle = 0;
     }
+    if (gArmTTL)
+    {
+        DAQmxStopTask(gArmTTL);
+        DAQmxClearTask(gArmTTL);
+        gArmTTL = 0;
+    }
+    if (stageReady)
+    {
+        DAQmxStopTask(stageReady);
+        DAQmxClearTask(stageReady);
+        stageReady = 0;
+    }
+    if (RunStrip)
+    {
+        DAQmxStopTask(RunStrip);
+        DAQmxClearTask(RunStrip);
+        RunStrip = 0;
+    }
+
+    m_ttlConfigured = false;
+
+    // Keep DMA buffers alive while a recording still owns their data.
+    if (!m_bRecording)
+        DisposeCameraBuffer();
 }
 
 void SweptSourceDigitizer::DisposeCameraBuffer()

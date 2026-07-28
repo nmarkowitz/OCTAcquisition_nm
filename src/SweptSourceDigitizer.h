@@ -2,6 +2,12 @@
 #define SweptSourceDigitizer_H
 
 #include "DataSource.h"
+#include <NIDAQmx.h>
+#include <QMutex>
+#include <memory>
+#include <vector>
+
+struct TimeStampWriter;
 
 class SweptSourceDigitizer : public DataSource
 {
@@ -37,10 +43,24 @@ protected:
     void InitBoardHandle();
 
 private:
+    static int32 CVICALLBACK OnTTLBatchCh1(TaskHandle task, int32 type, uInt32 nSamples, void* callbackData);
+    static int32 CVICALLBACK OnTTLBatchCh2(TaskHandle task, int32 type, uInt32 nSamples, void* callbackData);
+    void RecordTimestampSamples(const std::vector<uInt32>& ticks, bool channelOne);
+
     int     m_nErrorCode;
     short int*  m_buffer;
     int         m_bufAddrSize;
     bool        m_bPhaseCorrection;
+
+    double m_invHz;
+    quint32 m_tick0;
+    bool m_haveT0;
+    bool m_ttlConfigured;
+    QMutex m_ttlMutex;
+    std::vector<uInt32> m_pendingTicksCh2;
+    std::unique_ptr<TimeStampWriter> m_ttlWriterCh1;
+    std::unique_ptr<TimeStampWriter> m_ttlWriterCh2;
+    QString m_ttlLogPath;
 
     struct PreviousSetting {
         int x_size;
