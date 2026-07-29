@@ -698,8 +698,8 @@ void SweptSourceDigitizer::DoStartUp()
         const char* timebase = "/Dev2/100MHzTimebase";
         const char* timestampInputCh1 = "/Dev2/PFI1";
         const char* timestampInputCh2 = "/Dev2/PFI4";
-        const char* stageReadyLine = "Dev2/port2/line3";
-        const char* runStripLine = "Dev2/port0/line7";
+        const char* stageReadyLine = "Dev2/port0/line6"; // Input
+        const char* runStripLine = "Dev2/port0/line7";   // Output
         const uInt64 bufferSamples = 100000;
         const uInt32 writeEveryN = 1000;
         uInt8 low = 0;
