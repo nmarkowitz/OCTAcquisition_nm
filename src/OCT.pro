@@ -139,22 +139,35 @@ FORMS    += MainWindow.ui \
 RESOURCES += \
     OCT.qrc
 
+# Resolve bundled dependencies from the checkout instead of a workstation-specific
+# absolute repository path. $$PWD is the directory containing this OCT.pro file.
+SW_DIR = $$clean_path($$PWD/../sw)
+NI_DIR = $$SW_DIR/NI/C
+VTK_DIR = $$SW_DIR/vtk5.10.1_x64
+NIFTI_DIR = $$SW_DIR/nifti2.0.0_x64
+ZLIB_DIR = $$SW_DIR/zlib_x64
+FFTW_DIR = $$SW_DIR/fftw3_x64
+SAPERA_BUNDLED_DIR = $$SW_DIR/Sapera
 
-LIBS += -L"C:\Program Files\Teledyne DALSA\Sapera\Lib\Win64" \
-        -L"E:/src/OCTAcquisition_nm/sw/NI/C/lib64/msvc" \
-        -L"e:\src\OCTAcquisition_nm\sw\vtk5.10.1_x64\lib\vtk-5.10" -L"e:\src\OCTAcquisition_nm\sw\nifti2.0.0_x64\lib" \
-        -L"e:\src\OCTAcquisition_nm\sw\zlib_x64\lib"  -L"e:\src\OCTAcquisition_nm\sw\fftw3_x64" \
-        -L"E:\src\OCTAcquisition_nm\sw\Sapera\Lib\Win64" -L"C:\AlazarTech\ATS-SDK\25.1.0\Samples_C\Library\x64"
-INCLUDEPATH += "QVTKWidget" "e:\src\OCTAcquisition_nm\sw\vtk5.10.1_x64\include\vtk-5.10" \
-                "e:\src\OCTAcquisition_nm\sw\fftw3_x64" "e:\src\OCTAcquisition_nm\sw\nifti2.0.0_x64\include\nifti" \
-                "E:\src\OCTAcquisition_nm\sw\Sapera\Classes\Basic" "E:\src\OCTAcquisition_nm\sw\Sapera\Include" \
-                "C:\AlazarTech\ATS-SDK\25.1.0\Samples_C\Include"
+LIBS += -L"C:/Program Files/Teledyne DALSA/Sapera/Lib/Win64" \
+        -L"$$NI_DIR/lib64/msvc" \
+        -L"$$VTK_DIR/lib/vtk-5.10" -L"$$NIFTI_DIR/lib" \
+        -L"$$ZLIB_DIR/lib" -L"$$FFTW_DIR" \
+        -L"$$SAPERA_BUNDLED_DIR/Lib/Win64" \
+        -L"C:/AlazarTech/ATS-SDK/25.1.0/Samples_C/Library/x64"
+INCLUDEPATH += "QVTKWidget" \
+                "$$VTK_DIR/include/vtk-5.10" \
+                "$$FFTW_DIR" \
+                "$$NIFTI_DIR/include/nifti" \
+                "$$SAPERA_BUNDLED_DIR/Classes/Basic" \
+                "$$SAPERA_BUNDLED_DIR/Include" \
+                "C:/AlazarTech/ATS-SDK/25.1.0/Samples_C/Include"
 
 #INCLUDEPATH += "C:/Program Files (x86)/National Instruments/Shared/ExternalCompilerSupport/C/include"
-INCLUDEPATH += "E:\src\OCTAcquisition_nm\sw\NI\C\Include"
-INCLUDEPATH += "E:\src\OCTAcquisition_nm\sw\vtk5.10.1_x64\bin"
-INCLUDEPATH += "C:\Program Files\Teledyne DALSA\Sapera\Classes\Basic"
-INCLUDEPATH += "C:\Program Files\Teledyne DALSA\Sapera\Include"
+INCLUDEPATH += "$$NI_DIR/Include"
+INCLUDEPATH += "$$VTK_DIR/bin"
+INCLUDEPATH += "C:/Program Files/Teledyne DALSA/Sapera/Classes/Basic"
+INCLUDEPATH += "C:/Program Files/Teledyne DALSA/Sapera/Include"
 
 
 #INCLUDEPATH += "C:/Program Files (x86)/National Instruments/NI-DAQ/DAQmx ANSI C Dev/include/"

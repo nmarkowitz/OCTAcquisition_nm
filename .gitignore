@@ -8,3 +8,4 @@ src/OCT.pro.user
 *.off
 *.cca
 *.exe
+src/resource/logs*

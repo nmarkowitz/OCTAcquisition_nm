@@ -1,4 +1,21 @@
 # OCTAcquisition
+
+## Repeating movement TTL handshake
+
+With **Swept Source Digitizer** selected and **External trigger** enabled, a
+manually started recording remains armed for repeated movement requests:
+
+- Idle/reset: movement output HIGH, acquisition output LOW.
+- Request: movement holds its output LOW.
+- Accepted/acquiring: acquisition drives its output HIGH.
+- Complete: after the configured volume has been captured, acquisition drives
+  its output LOW.
+- Reset: movement returns its output HIGH; acquisition prepares a new file and
+  waits for the next LOW request.
+
+Pressing **Stop** ends the repeating session. An acquisition or recording error
+also disables automatic re-arming and requires a new manual start.
+
 This code is used alongside [Stages Software](https://github.com/CarolineMagnain/OCTStages) for movement of the sample.
 Experimental images can then be post processed using [Analysis Software](https://github.com/CarolineMagnain/OCTAnalysis).
 >This is the code currently in the PSTract instrument to aquire and process complex data.
@@ -8,6 +25,10 @@ Experimental images can then be post processed using [Analysis Software](https:/
 - The code uses **#includes** for QT-specific libraries, so it must be compiled within QT-Creator.
 - <a href="https://fftw.org/">_FFTW_</a> libraries
 - <a href="https://niftilib.sourceforge.net/c_api_html/files.html">Niftiio</a> libraries 
+
+## Building in Qt Creator
+
+Open `src/OCT.pro` in Qt Creator and select a Qt 5.15.2 MSVC 64-bit kit. Use a shadow-build directory under the current checkout, such as `src/build/Desktop_Qt_5_15_2_MSVC2019_64bit-Release`, then run **Build > Run qmake** before building the Release configuration. Bundled NI, VTK, FFTW, NIfTI, zlib, and Sapera paths are resolved relative to `OCT.pro`, so the repository can be moved without editing those paths.
 
 
 # Setting up a Git Repo and Cloning a Repository
@@ -73,8 +94,8 @@ In the "System variables" section, find "Path" and click "Edit".
 
 Click "New" and paste the full path to your Qt "bin" directory. 
 
-CD to the directory of the exe file in a terminal window
-*     cd E:\src\OCTAcquisition\src\build\Desktop_Qt_5_15_2_MSVC2015_64bit-Debug\debug
+CD to the executable directory created by your selected Qt Creator build kit. For example, from the repository root:
+*     cd .\src\build\Desktop_Qt_5_15_2_MSVC2015_64bit-Debug\debug
 Run the following command to copy over files for the exe file
 *     windeployqt .\OCT.exe
 
