@@ -3,6 +3,7 @@
 
 #include "DataSource.h"
 #include <NIDAQmx.h>
+#include <QElapsedTimer>
 #include <QMutex>
 #include <memory>
 #include <vector>
@@ -28,6 +29,8 @@ signals:
 public slots:
     bool SetScanInfo(const QVariantMap& info);
     void TurnOnSLD(bool bOn);
+    void CompleteExternalVolume();
+    void CancelExternalVolume();
     void PostRecordingCleanUp()
     {
         DisposeCameraBuffer();
@@ -46,6 +49,11 @@ private:
     static int32 CVICALLBACK OnTTLBatchCh1(TaskHandle task, int32 type, uInt32 nSamples, void* callbackData);
     static int32 CVICALLBACK OnTTLBatchCh2(TaskHandle task, int32 type, uInt32 nSamples, void* callbackData);
     void RecordTimestampSamples(const std::vector<uInt32>& ticks, bool channelOne);
+    bool WaitForMovementRequestLevel(
+        uInt8 expectedLevel,
+        int timeoutMs,
+        const QString& description,
+        QString& errorMessage);
 
     int     m_nErrorCode;
     short int*  m_buffer;
@@ -56,6 +64,9 @@ private:
     quint32 m_tick0;
     bool m_haveT0;
     bool m_ttlConfigured;
+    bool m_externalVolumeCompleted;
+    bool m_cancelExternalResetWait;
+    QElapsedTimer m_responseHighTimer;
     QMutex m_ttlMutex;
     std::vector<uInt32> m_pendingTicksCh2;
     std::unique_ptr<TimeStampWriter> m_ttlWriterCh1;

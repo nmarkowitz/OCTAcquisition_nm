@@ -9,3 +9,4 @@ src/OCT.pro.user
 *.cca
 *.exe
 src/resource/logs*
+src/build

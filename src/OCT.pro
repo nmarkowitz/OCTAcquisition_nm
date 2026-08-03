@@ -70,6 +70,7 @@ HEADERS  += MainWindow.h \
     ImageProcessor.h \
     IoBuffer.h \
     Raw12BitWriter.h \
+    PrintVar.h \
     SweptSourceDigitizer.h \
     WidgetToolBox.h \
     PanelScanPattern.h \
@@ -181,3 +182,9 @@ LIBS += -lNIDAQmx -limaq -lvtkverdict -lvtkGraphics -lvtkmetaio -lvtkpng -lvtkzl
     -lvtkGenericFiltering -lvtkexoIIc -lvtkNetCDF -lvtkVolumeRendering \
     -lvtkRendering -lvtkftgl -lvtkWidgets -lvtkHybrid -lvtkIO -lvtkDICOMParser \
     -llibfftw3f-3 -lniftiio -lznz -lzlib -lSapClassBasic -lATSApi #/NODEFAULTLIB:LIBCMT
+
+
+CONFIG(release, debug|release) {
+    CONFIG += static
+}
+

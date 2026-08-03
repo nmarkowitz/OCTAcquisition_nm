@@ -111,6 +111,8 @@ private:
     bool UpdateScanInfo(const QVariantMap& info);
     void DoScan(int nProcessMode, bool autoRecordToCache);
     void UpdateSecondAngleInfo(QVariantMap& map);
+    bool IsExternalTtlRecording() const;
+    void TryRearmExternalTtlRecording();
 
     Ui::MainWindow *ui;
     PanelScanPattern*   m_panelScanPattern;
@@ -154,6 +156,10 @@ private:
 
     bool                m_bMaxFrameReached;
     bool                m_bScanRequestedFromClient;
+    bool                m_bExternalTtlSessionActive;
+    bool                m_bExternalTtlSourceStopped;
+    bool                m_bExternalTtlCompletionRequested;
+    bool                m_bExternalTtlRearmPending;
 };
 
 #endif // MAINWINDOW_H

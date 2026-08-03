@@ -1,4 +1,5 @@
 #include "SweptSourceDigitizer.h"
+#include "PrintVar.h"
 #include "math.h"
 #include <QDebug>
 #include <QMessageBox>
@@ -97,6 +98,8 @@ static U32 bytesPerBuffer = 0;
 
 static const double TTL_TIMEBASE_HZ = 100e6;
 static const double TTL_INV_TIMEBASE = 1.0 / TTL_TIMEBASE_HZ;
+static const int MOVEMENT_RESET_TIMEOUT_MS = 30000;
+static const int MOVEMENT_RESPONSE_MIN_HIGH_MS = 100;
 
 // Owns one timestamp CSV. DAQ callbacks append rows while an external scan runs.
 struct TimeStampWriter
@@ -167,7 +170,9 @@ SweptSourceDigitizer::SweptSourceDigitizer(QObject *parent) :
     m_invHz(TTL_INV_TIMEBASE),
     m_tick0(0),
     m_haveT0(false),
-    m_ttlConfigured(false)
+    m_ttlConfigured(false),
+    m_externalVolumeCompleted(false),
+    m_cancelExternalResetWait(false)
 {
     // Start with both digitizer channels disabled; the UI enables channel A,
     // channel B, or both before startup.
@@ -385,6 +390,9 @@ void SweptSourceDigitizer::DoStartUp()
     // reset ToStop flag
     m_bToStop = false;
     m_ttlConfigured = false;
+    m_externalVolumeCompleted = false;
+    m_cancelExternalResetWait = false;
+    m_responseHighTimer.invalidate();
 
     if (m_bPhaseCorrection)
     {
@@ -698,8 +706,8 @@ void SweptSourceDigitizer::DoStartUp()
         const char* timebase = "/Dev2/100MHzTimebase";
         const char* timestampInputCh1 = "/Dev2/PFI1";
         const char* timestampInputCh2 = "/Dev2/PFI4";
-        const char* stageReadyLine = "Dev2/port0/line6"; // Input
-        const char* runStripLine = "Dev2/port0/line7";   // Output
+        const char* stageReadyLine = "Dev2/port0/line6"; // Active-LOW movement request input.
+        const char* runStripLine = "Dev2/port0/line7";   // Acquisition response output.
         const uInt64 bufferSamples = 100000;
         const uInt32 writeEveryN = 1000;
         uInt8 low = 0;
@@ -742,17 +750,17 @@ void SweptSourceDigitizer::DoStartUp()
             gTimeStampCh2, DAQmx_Val_Acquired_Into_Buffer, writeEveryN, 0,
             &SweptSourceDigitizer::OnTTLBatchCh2, this));
 
-        DAQmxErrChk(DAQmxCreateTask("Wait for stage ready", &stageReady));
+        DAQmxErrChk(DAQmxCreateTask("Read movement request", &stageReady));
         DAQmxErrChk(DAQmxCreateDIChan(
             stageReady, stageReadyLine, "", DAQmx_Val_ChanForAllLines));
-        DAQmxErrChk(DAQmxCreateTask("Tell stage to run strip", &RunStrip));
+        DAQmxErrChk(DAQmxCreateTask("Drive acquisition response", &RunStrip));
         DAQmxErrChk(DAQmxCreateDOChan(
             RunStrip, runStripLine, "", DAQmx_Val_ChanForAllLines));
         DAQmxErrChk(DAQmxWriteDigitalLines(
             RunStrip, 1, 1, 10.0, DAQmx_Val_GroupByChannel, &low, NULL, NULL));
 
         m_ttlConfigured = true;
-        qDebug() << "TTL timestamp and stage-handshake tasks configured";
+        qDebug() << "TTL timestamp and movement-handshake tasks configured";
     }
 
     /*********************************************/
@@ -1016,6 +1024,49 @@ Error:
     }
 }
 
+bool SweptSourceDigitizer::WaitForMovementRequestLevel(
+    uInt8 expectedLevel,
+    int timeoutMs,
+    const QString& description,
+    QString& errorMessage)
+{
+    // Poll the static digital level so Stop remains responsive during either handshake wait.
+    QElapsedTimer timer;
+    timer.start();
+    while (!m_bToStop)
+    {
+        int32 samplesRead = 0;
+        uInt8 pinValue = expectedLevel == 0 ? 1 : 0;
+        const int32 readError = DAQmxReadDigitalLines(
+            stageReady,
+            1,
+            0.1,
+            DAQmx_Val_GroupByChannel,
+            &pinValue,
+            1,
+            &samplesRead,
+            NULL,
+            NULL);
+        if (DAQmxFailed(readError))
+        {
+            char errorBuffer[2048] = { '\0' };
+            DAQmxGetExtendedErrorInfo(errorBuffer, sizeof(errorBuffer));
+            errorMessage = QString("Unable to read movement request while waiting for %1: %2")
+                .arg(description, QString::fromLocal8Bit(errorBuffer));
+            return false;
+        }
+        if (samplesRead == 1 && pinValue == expectedLevel)
+            return true;
+        if (timeoutMs >= 0 && timer.elapsed() >= timeoutMs)
+        {
+            errorMessage = QString("Timed out waiting for %1.").arg(description);
+            return false;
+        }
+        QThread::msleep(5);
+    }
+    return false;
+}
+
 void SweptSourceDigitizer::DoRun()
 {
     // Select the next reusable DataSource output buffer across successive runs.
@@ -1034,6 +1085,7 @@ void SweptSourceDigitizer::DoRun()
     int bytesPerPixel = sizeof(Int16);
     int counter = 0; // Frame number emitted with DataAvailable.
     const bool external = m_bExternalTriggerEnabled && m_bExternalTrigger;
+    const int tileFrameTarget = m_nTargetFrame > 0 ? m_nTargetFrame : 1;
     uInt8 low = 0;
     uInt8 high = 1;
     QString runError;
@@ -1102,15 +1154,6 @@ void SweptSourceDigitizer::DoRun()
         qInfo().noquote() << "[TTL] Logging channel 1 to" << QDir::toNativeSeparators(filePathCh1);
         qInfo().noquote() << "[TTL] Logging channel 2 to" << QDir::toNativeSeparators(filePathCh2);
 
-        // Start both counter tasks before issuing their common arm edge.
-        DAQmxErrChk(DAQmxStartTask(gTimeStampCh1));
-        DAQmxErrChk(DAQmxStartTask(gTimeStampCh2));
-        DAQmxErrChk(DAQmxWriteDigitalLines(
-            gArmTTL, 1, 1, 10.0, DAQmx_Val_GroupByChannel, &high, NULL, NULL));
-        QThread::msleep(1);
-        DAQmxErrChk(DAQmxWriteDigitalLines(
-            gArmTTL, 1, 1, 10.0, DAQmx_Val_GroupByChannel, &low, NULL, NULL));
-        qDebug() << "[TTL] Timestamp counters armed";
     }
     else
     {
@@ -1137,25 +1180,34 @@ void SweptSourceDigitizer::DoRun()
 
         if (external)
         {
-            qDebug() << "Waiting for active-low stage-ready signal";
             DAQmxErrChk(DAQmxStartTask(stageReady));
-            while (!m_bToStop)
+
+            // LOW is a latched request, so accept it even if it arrived while
+            // MainWindow was closing the previous file and rebuilding tasks.
+            qDebug() << "Waiting for active-low movement request";
+            if (!WaitForMovementRequestLevel(
+                    low,
+                    -1,
+                    "active-low movement request",
+                    runError))
             {
-                int32 samplesRead = 0;
-                uInt8 pinValue = 1;
-                DAQmxErrChk(DAQmxReadDigitalLines(
-                    stageReady, 1, 1.0, DAQmx_Val_GroupByChannel,
-                    &pinValue, 1, &samplesRead, NULL, NULL));
-                if (samplesRead == 1 && pinValue == 0)
-                    break;
-                QThread::msleep(5);
+                if (m_bToStop)
+                    return;
+                goto Error;
             }
 
-            // Stop/cancel must never produce a new run-strip request.
-            if (m_bToStop)
-                return;
+            qDebug() << "Movement request received; arming swept-source acquisition";
 
-            qDebug() << "Stage ready; arming swept-source acquisition";
+            // Arm timestamp capture only after accepting this tile request so
+            // pre-request pulses cannot enter the tile's CSV files.
+            DAQmxErrChk(DAQmxStartTask(gTimeStampCh1));
+            DAQmxErrChk(DAQmxStartTask(gTimeStampCh2));
+            DAQmxErrChk(DAQmxWriteDigitalLines(
+                gArmTTL, 1, 1, 10.0, DAQmx_Val_GroupByChannel, &high, NULL, NULL));
+            QThread::msleep(1);
+            DAQmxErrChk(DAQmxWriteDigitalLines(
+                gArmTTL, 1, 1, 10.0, DAQmx_Val_GroupByChannel, &low, NULL, NULL));
+            qDebug() << "[TTL] Timestamp counters armed";
         }
 
         // Arm the digitizer only after the external stage handshake completes,
@@ -1168,16 +1220,17 @@ void SweptSourceDigitizer::DoRun()
             goto Error;
         }
 
+        // Arm the slave first so it is ready when starting AO emits its start trigger.
+        DAQmxErrChk(DAQmxStartTask(gSlaveChtaskHandle));
+        DAQmxErrChk(DAQmxStartTask(gMasterAOtaskHandle));
+
         if (external)
         {
             DAQmxErrChk(DAQmxWriteDigitalLines(
                 RunStrip, 1, 1, 10.0, DAQmx_Val_GroupByChannel, &high, NULL, NULL));
-            qDebug() << "Digitizer armed; starting swept-source acquisition";
+            m_responseHighTimer.start();
+            qDebug() << "Digitizer and scan outputs started; acquisition response HIGH";
         }
-
-        // Arm the slave first so it is ready when starting AO emits its start trigger.
-        DAQmxErrChk(DAQmxStartTask(gSlaveChtaskHandle));
-        DAQmxErrChk(DAQmxStartTask(gMasterAOtaskHandle));
 
         while(!m_bToStop) // && buffersCompleted < buffersPerAcquisition)
         {
@@ -1350,10 +1403,18 @@ void SweptSourceDigitizer::DoRun()
             BufNum0 ++;
             BufNum1 ++;
 
-            if (external && counter == 1)
+            if (external &&
+                (m_nTargetFrame > 0 || !m_bRecording) &&
+                counter >= tileFrameTarget)
             {
-                DAQmxErrChk(DAQmxWriteDigitalLines(
-                    RunStrip, 1, 1, 10.0, DAQmx_Val_GroupByChannel, &low, NULL, NULL));
+                {
+                    QMutexLocker locker(&m_mutex);
+                    m_externalVolumeCompleted = true;
+                    m_bToStop = true;
+                }
+                qDebug() << "Tile frame target reached after"
+                         << counter << "image(s)";
+                break;
             }
 
             //     QThread::msleep(m_bFullSpeedMode?1:1);
@@ -1362,9 +1423,17 @@ void SweptSourceDigitizer::DoRun()
         }
     }
 Error:
-    // Only DAQmx failures set error; stop all tasks before notifying the UI.
+    // Stop all tasks and prevent automatic tile restart after a DAQ or ATS failure.
+    if (!success && runError.isEmpty())
+        runError = "Alazar acquisition failed.";
     if (error || !runError.isEmpty())
     {
+        {
+            QMutexLocker locker(&m_mutex);
+            m_externalVolumeCompleted = false;
+            m_cancelExternalResetWait = true;
+        }
+        m_bErrorOccurred = true;
         QString msg = runError;
         if (!m_bToStop)
         {
@@ -1383,6 +1452,29 @@ Error:
         qDebug() << msg;
         emit Error(msg);
     }
+}
+
+void SweptSourceDigitizer::CompleteExternalVolume()
+{
+    // Recorder completion is authoritative when recording began during an
+    // already-running preview and m_nTargetFrame was therefore left at zero.
+    QMutexLocker locker(&m_mutex);
+    if (!m_bExternalTriggerEnabled || !m_bExternalTrigger || m_bErrorOccurred)
+        return;
+
+    m_externalVolumeCompleted = true;
+    m_cancelExternalResetWait = false;
+    m_bToStop = true;
+}
+
+void SweptSourceDigitizer::CancelExternalVolume()
+{
+    // Manual Stop and error handling must interrupt the reset wait and must
+    // never be interpreted as a completed tile eligible for automatic rearm.
+    QMutexLocker locker(&m_mutex);
+    m_externalVolumeCompleted = false;
+    m_cancelExternalResetWait = true;
+    m_bToStop = true;
 }
 
 int32 CVICALLBACK SweptSourceDigitizer::OnTTLBatchCh1(
@@ -1510,20 +1602,41 @@ Error:
 void SweptSourceDigitizer::DoStop()
 {
     uInt8 low = 0;
-
-    // Deassert the stage request before stopping or clearing any task.
-    if (RunStrip)
+    QString resetError;
+    bool normalExternalCompletion = false;
     {
-        DAQmxWriteDigitalLines(
-            RunStrip, 1, 1, 10.0, DAQmx_Val_GroupByChannel, &low, NULL, NULL);
+        QMutexLocker locker(&m_mutex);
+        normalExternalCompletion =
+            m_externalVolumeCompleted && !m_cancelExternalResetWait;
     }
 
-    // Abort DMA first so a run loop blocked in the ATS API can return.
+    const auto resetWaitCancelled = [this]() -> bool
+    {
+        QMutexLocker locker(&m_mutex);
+        return m_cancelExternalResetWait;
+    };
+
+    // Stop scan generation before reporting completion to movement. The master
+    // AO task owns the clock used by the B-line DO task.
+    if (gMasterAOtaskHandle)
+    {
+        DAQmxStopTask(gMasterAOtaskHandle);
+    }
+    if (gSlaveChtaskHandle)
+        DAQmxStopTask(gSlaveChtaskHandle);
+
+    // Abort DMA before lowering the acquisition response so movement cannot
+    // begin the next move while the digitizer is still collecting this tile.
     RETURN_CODE retCode = AlazarAbortAsyncRead(boardHandle);
     if (retCode != ApiSuccess)
     {
         printf("Error: AlazarAbortAsyncRead failed -- %s\n", AlazarErrorToText(retCode));
         fflush(0);
+        if (normalExternalCompletion)
+        {
+            resetError = QString("AlazarAbortAsyncRead failed before response LOW: %1")
+                .arg(AlazarErrorToText(retCode));
+        }
     }
     // Stop callbacks, drain sub-batch timestamp samples, then release counters.
     if (gTimeStampCh1)
@@ -1589,13 +1702,13 @@ void SweptSourceDigitizer::DoStop()
         }
     }
 
-    if (gMasterAOtaskHandle) {
-        DAQmxStopTask(gMasterAOtaskHandle);
+    if (gMasterAOtaskHandle)
+    {
         DAQmxClearTask(gMasterAOtaskHandle);
         gMasterAOtaskHandle = 0;
     }
-    if (gSlaveChtaskHandle) {
-        DAQmxStopTask(gSlaveChtaskHandle);
+    if (gSlaveChtaskHandle)
+    {
         DAQmxClearTask(gSlaveChtaskHandle);
         gSlaveChtaskHandle = 0;
     }
@@ -1605,6 +1718,84 @@ void SweptSourceDigitizer::DoStop()
         DAQmxClearTask(gArmTTL);
         gArmTTL = 0;
     }
+
+    // Keep a very short tile observable to movement software that polls its
+    // Digital In rather than registering an edge callback.
+    while (normalExternalCompletion &&
+           m_responseHighTimer.isValid() &&
+           m_responseHighTimer.elapsed() < MOVEMENT_RESPONSE_MIN_HIGH_MS &&
+           !resetWaitCancelled())
+    {
+        QThread::msleep(5);
+    }
+
+    // LOW means the tile is complete. stageReady and RunStrip stay allocated
+    // until the movement request has returned HIGH.
+    if (RunStrip)
+    {
+        const int32 writeError = DAQmxWriteDigitalLines(
+            RunStrip, 1, 1, 10.0,
+            DAQmx_Val_GroupByChannel, &low, NULL, NULL);
+        if (DAQmxFailed(writeError) && normalExternalCompletion)
+        {
+            char errorBuffer[2048] = { '\0' };
+            DAQmxGetExtendedErrorInfo(errorBuffer, sizeof(errorBuffer));
+            resetError = QString("Unable to lower acquisition response: %1")
+                .arg(QString::fromLocal8Bit(errorBuffer));
+        }
+    }
+    else if (normalExternalCompletion)
+    {
+        resetError = "Acquisition response task was unavailable at tile completion.";
+    }
+
+    if (normalExternalCompletion && resetError.isEmpty() && stageReady)
+    {
+        QElapsedTimer resetTimer;
+        resetTimer.start();
+        bool resetObserved = false;
+        qDebug() << "Tile complete; waiting for movement request reset HIGH";
+
+        while (resetTimer.elapsed() < MOVEMENT_RESET_TIMEOUT_MS &&
+               !resetWaitCancelled())
+        {
+            int32 samplesRead = 0;
+            uInt8 pinValue = 0;
+            const int32 readError = DAQmxReadDigitalLines(
+                stageReady,
+                1,
+                0.1,
+                DAQmx_Val_GroupByChannel,
+                &pinValue,
+                1,
+                &samplesRead,
+                NULL,
+                NULL);
+            if (DAQmxFailed(readError))
+            {
+                char errorBuffer[2048] = { '\0' };
+                DAQmxGetExtendedErrorInfo(errorBuffer, sizeof(errorBuffer));
+                resetError = QString("Unable to read movement request reset: %1")
+                    .arg(QString::fromLocal8Bit(errorBuffer));
+                break;
+            }
+            if (samplesRead == 1 && pinValue == 1)
+            {
+                resetObserved = true;
+                qDebug() << "Movement request reset HIGH observed";
+                break;
+            }
+            QThread::msleep(5);
+        }
+
+        if (!resetObserved && resetError.isEmpty() && !resetWaitCancelled())
+            resetError = "Timed out waiting for movement request reset HIGH.";
+    }
+    else if (normalExternalCompletion && resetError.isEmpty() && !stageReady)
+    {
+        resetError = "Movement request task was unavailable at tile completion.";
+    }
+
     if (stageReady)
     {
         DAQmxStopTask(stageReady);
@@ -1619,6 +1810,18 @@ void SweptSourceDigitizer::DoStop()
     }
 
     m_ttlConfigured = false;
+    m_responseHighTimer.invalidate();
+    {
+        QMutexLocker locker(&m_mutex);
+        m_externalVolumeCompleted = false;
+    }
+
+    if (!resetError.isEmpty() && !resetWaitCancelled())
+    {
+        m_bErrorOccurred = true;
+        qWarning().noquote() << resetError;
+        emit Error(resetError);
+    }
 
     // Keep DMA buffers alive while a recording still owns their data.
     if (!m_bRecording)
@@ -1636,6 +1839,7 @@ void SweptSourceDigitizer::DisposeCameraBuffer()
         if (BufferArray[bufferIndex] != NULL)
         {
             AlazarFreeBufferU16(boardHandle, BufferArray[bufferIndex]);
+            BufferArray[bufferIndex] = NULL;
         }
     }
     m_prevOpt.active_source0 = false;

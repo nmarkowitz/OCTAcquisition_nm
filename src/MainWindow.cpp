@@ -52,7 +52,11 @@ MainWindow::MainWindow(QWidget *parent) :
     m_nFileNumberCount(-1),
     m_bAutoTransferData(false),
     m_bMaxFrameReached(false),
-    m_bScanRequestedFromClient(false)
+    m_bScanRequestedFromClient(false),
+    m_bExternalTtlSessionActive(false),
+    m_bExternalTtlSourceStopped(false),
+    m_bExternalTtlCompletionRequested(false),
+    m_bExternalTtlRearmPending(false)
 {
     ui->setupUi(this);
     ui->statusBar->hide();
@@ -672,6 +676,19 @@ void MainWindow::OnRecord(bool bManualStart)
         return;
     }
 
+    if (bManualStart)
+    {
+        m_bExternalTtlSessionActive = IsExternalTtlRecording();
+        if (m_bExternalTtlSessionActive)
+            m_dataSource->SetExternalTriggerEnabled(true);
+    }
+    if (m_bExternalTtlSessionActive)
+    {
+        m_bExternalTtlSourceStopped = false;
+        m_bExternalTtlCompletionRequested = false;
+        m_bExternalTtlRearmPending = false;
+    }
+
 //    qDebug() << m_dataHandler->GetCurrentSourceFrame();
     QVariantMap map = Global::mSettingsScanPattern;
     QStringList keys = Global::mSettingsGeneral.keys();
@@ -729,7 +746,19 @@ void MainWindow::OnRecord(bool bManualStart)
     map["SaveComplexData"] = Global::mSettingsGeneral["SaveComplexData"];
     map["Save2DMapOnly"] = Global::mSettingsGeneral["Save2DMapOnly"];
 
-    if (nScanMode == Global::Mode3D && Global::mSettingsRecording["StopRecordingByVolume"].toBool())
+    if (m_bExternalTtlSessionActive)
+    {
+        // A negative value represents an unlimited TTL-driven session. The
+        // checked GUI limit remains available for finite tile sequences.
+        if (bManualStart)
+        {
+            m_nVolumesToSave =
+                Global::mSettingsRecording["StopRecordingByVolume"].toBool()
+                ? Global::mSettingsRecording["NumberOfVolumes"].toInt()
+                : -1;
+        }
+    }
+    else if (nScanMode == Global::Mode3D && Global::mSettingsRecording["StopRecordingByVolume"].toBool())
     {
         if (bManualStart)
             m_nVolumesToSave = Global::mSettingsRecording["NumberOfVolumes"].toInt();
@@ -826,6 +855,18 @@ void MainWindow::OnStop(bool bManual)
 {
     qDebug() << "******stop requested " << QDateTime::currentDateTime();
     m_timerElapsed.start();
+    if (bManual)
+    {
+        m_bExternalTtlSessionActive = false;
+        m_bExternalTtlSourceStopped = false;
+        m_bExternalTtlCompletionRequested = false;
+        m_bExternalTtlRearmPending = false;
+        if (SweptSourceDigitizer* source =
+                qobject_cast<SweptSourceDigitizer*>(m_dataSource))
+        {
+            source->CancelExternalVolume();
+        }
+    }
     StopDataSource(bManual);
     StopRecorder(bManual);
 }
@@ -976,6 +1017,20 @@ bool MainWindow::UpdateScanInfo(const QVariantMap& info_in)
 
 void MainWindow::OnError(const QString &msg)
 {
+    const bool cancelExternalSource = m_bExternalTtlSessionActive;
+    m_bExternalTtlSessionActive = false;
+    m_bExternalTtlSourceStopped = false;
+    m_bExternalTtlCompletionRequested = false;
+    m_bExternalTtlRearmPending = false;
+    if (cancelExternalSource)
+    {
+        if (SweptSourceDigitizer* source =
+                qobject_cast<SweptSourceDigitizer*>(m_dataSource))
+        {
+            source->CancelExternalVolume();
+        }
+        StopDataSource(false);
+    }
     m_dlgMessage->setText(msg);
     m_dlgMessage->show();
 }
@@ -1018,6 +1073,35 @@ void MainWindow::OnRecorderStopped()
     if (!m_dataRecorder->IsRecording() && !m_rawdataRecorder->IsRecording())
     {
         StopRecorder(false);
+
+        if (m_bExternalTtlSessionActive)
+        {
+            if (!m_bExternalTtlCompletionRequested)
+            {
+                m_bExternalTtlCompletionRequested = true;
+                if (m_nVolumesToSave > 0)
+                    --m_nVolumesToSave;
+
+                qDebug() << "External TTL tile saving completed; remaining limit="
+                         << m_nVolumesToSave;
+
+                // Recorder completion is needed when Record was pressed during
+                // an existing preview and the source had no frame target.
+                if (!m_bExternalTtlSourceStopped)
+                {
+                    SweptSourceDigitizer* source =
+                        qobject_cast<SweptSourceDigitizer*>(m_dataSource);
+                    if (source)
+                        source->CompleteExternalVolume();
+                    else
+                        StopDataSource(false);
+                }
+            }
+
+            TryRearmExternalTtlRecording();
+            return;
+        }
+
         int nScanMode = Global::ptr()->GetScanMode();
         if (nScanMode == Global::Mode3D) // && Global::mSettingsRecording["StopRecordingByVolume"].toBool())
         {
@@ -1049,6 +1133,18 @@ void MainWindow::OnRecorderStopped()
 
 void MainWindow::OnDataSourceStopped()
 {
+    if (m_bExternalTtlSessionActive)
+    {
+        // DoStop() has halted imaging, driven the response LOW, and observed
+        // movement request HIGH before this signal is emitted.
+        m_bScanning = false;
+        m_bRecording = false;
+        m_bExternalTtlSourceStopped = true;
+        qDebug() << "External TTL tile acquisition completed";
+        TryRearmExternalTtlRecording();
+        return;
+    }
+
     int nScanMode = Global::ptr()->GetScanMode();
     if (nScanMode == Global::Mode3D) // && Global::mSettingsRecording["StopRecordingByVolume"].toBool())
     {
@@ -1086,10 +1182,70 @@ void MainWindow::OnDataSourceMaxFrameReached()
 
     if (!m_bMaxFrameReached)
     {
+        // SweptSourceDigitizer owns the external tile frame target. The generic
+        // SizeY limit would truncate tiles that use B-scan/A-scan averaging.
+        if (m_bExternalTtlSessionActive && IsExternalTtlRecording())
+            return;
+
         qDebug() << "Max frame reached";
         m_bMaxFrameReached = true;
         StopDataSource(false);
     }
+}
+
+bool MainWindow::IsExternalTtlRecording() const
+{
+    return Global::ptr()->GetScanMode() == Global::Mode3D &&
+           qobject_cast<SweptSourceDigitizer*>(m_dataSource) &&
+           m_dataSource->GetExternalTrigger();
+}
+
+void MainWindow::TryRearmExternalTtlRecording()
+{
+    // Source and recorder completion arrive from different worker threads.
+    // Whichever arrives second schedules exactly one fresh tile run.
+    if (!m_bExternalTtlSessionActive ||
+        m_bExternalTtlRearmPending ||
+        !m_bExternalTtlSourceStopped ||
+        !m_bExternalTtlCompletionRequested ||
+        m_dataRecorder->IsRecording() ||
+        m_rawdataRecorder->IsRecording())
+    {
+        return;
+    }
+
+    if (m_dataSource->GetErrorOccurred())
+    {
+        m_bExternalTtlSessionActive = false;
+        return;
+    }
+
+    // Zero is a completed finite limit. Negative means the GUI volume limit
+    // was unchecked, so remain armed until manual Stop or an error.
+    if (m_nVolumesToSave == 0)
+    {
+        m_bExternalTtlSessionActive = false;
+        m_dataSource->SetRecording(false);
+        m_dataSource->PostRecordingCleanUp();
+        qDebug() << "External TTL finite tile limit completed";
+        return;
+    }
+
+    m_bExternalTtlRearmPending = true;
+    QTimer::singleShot(0, this, [this]()
+    {
+        if (!m_bExternalTtlSessionActive)
+        {
+            m_bExternalTtlRearmPending = false;
+            return;
+        }
+
+        m_bExternalTtlSourceStopped = false;
+        m_bExternalTtlCompletionRequested = false;
+        m_bExternalTtlRearmPending = false;
+        qDebug() << "Re-arming external TTL recording for the next tile";
+        OnRecord(false);
+    });
 }
 
 void MainWindow::OnImageWindowRangeChanged(double dMin, double dMax)
