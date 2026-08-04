@@ -47,6 +47,7 @@ DataRecorder::DataRecorder(QObject *parent) : QObject(parent),
     m_nFrameTarget(0),
     m_bRawData(false),
     m_bSave12BitRaw(false),
+    m_bCompressNifti(false),
     m_nStartFrame(-1),
     m_bEmitStopSignal(true),
     m_bDualSource(false),
@@ -245,10 +246,17 @@ void DataRecorder::Stop()
 /// Closes both writer implementations; calling close on an unused writer is harmless.
 void DataRecorder::DoClose()
 {
+    const bool closedNifti = m_niftiWriter.IsOpen(); // True only for a main `.nii` writer.
+    const QString closedFileName = m_strFilename; // Stable path before the next tile reconfigures us.
+    const bool closedRawData = m_bRawData; // Routes compression completion to the raw/processed handler.
+    const bool compressClosedNifti = closedNifti && m_bCompressNifti; // Per-file settings snapshot.
     // Close the NIfTI writer when it owns the main output path.
     m_niftiWriter.Close();
     // Close the packed raw writer when it owns the main output path.
     m_raw12BitWriter.Close();
+    // Compression begins only after the header and file handle are fully finalized and released.
+    if (compressClosedNifti)
+        emit NiftiFileReadyForCompression(closedFileName, closedRawData);
 }
 
 // The following fully commented legacy implementation previously wrote AIP/MIP and polarization
@@ -549,13 +557,15 @@ void DataRecorder::WriteFrame(const char* buffer, int nFrameSizeInBytes, int nfr
         // Notify processed-volume consumers after the last 3D processed frame is accepted.
         if (!m_bRawData && Global::ptr()->GetScanMode() == Global::Mode3D) // && !m_bOutputComplex)
         {
-            emit Processed3DDataSaved(m_strFilename);
+            // With compression enabled, the background worker publishes the final `.nii.gz` path.
+            if (!m_bCompressNifti || m_bOutput2DMapOnly)
+                emit Processed3DDataSaved(m_strFilename);
         }
         // AutoStop3D currently gates the generic completion signal used by MainWindow's barrier.
         if (m_bEmitStopSignal)
             emit Stopped();
         // Publish raw file completion independently of the generic Stopped signal.
-        if (m_bRawData)
+        if (m_bRawData && (!m_bCompressNifti || m_bSave12BitRaw))
             emit RawDataSaved(m_strFilename);
     }
 }
@@ -568,6 +578,7 @@ void DataRecorder::SetDataInfo(const QVariantMap &map)
     m_bCropping = map.contains("Cropping"); // Presence of crop map activates the legacy crop branch.
     m_bRawData = map["RawData"].toBool(); // Select raw source versus processed handler input.
     m_bSave12BitRaw = map["Save12BitRaw"].toBool(); // Select packed raw writer.
+    m_bCompressNifti = map.value("Compression", false).toBool(); // Optional post-close gzip worker.
     m_bOutputFocus = (!m_bRawData && map["OutputFocus"].toBool()); // Focus is processed-only.
     m_nSizeX = map["SizeX"].toInt(); // Requested lateral width before repeat reshaping.
     m_nAScanRepeats = map["AScanAveraging"].toInt(); // A-scan repeat dimension.

@@ -39,6 +39,7 @@ class PanelFocusDepth; // GUI editor for focus/surface depth options.
 class WindowMapView; // Window displaying derived 2D maps.
 class OCTClient; // Network client that issues remote OCT commands.
 class DataTransferClient; // Background file-transfer client.
+class NiftiCompressionWorker; // Serial background `.nii` to `.nii.gz` compressor.
 
 /// Owns the GUI and coordinates acquisition, processing, recording, and external TTL rearming.
 class MainWindow : public QMainWindow
@@ -93,6 +94,13 @@ public slots:
     void On3DDataSaved(const QString& filename); // Handles completed processed volume output.
     void On2DMapsSaved(const QStringList& filenames); // Handles completed derived-map outputs.
     void OnRawDataSaved(const QString& filename); // Handles completed raw volume output.
+    /// Routes a background-compression result through the existing processed/raw completion path.
+    /// @param filename Final `.nii.gz`, or retained `.nii` when compression failed.
+    /// @param rawData True for spectral/raw output and false for processed output.
+    void OnCompressedNiftiReady(const QString& filename, bool rawData);
+    /// Displays a compression-only failure without cancelling acquisition or external-TTL rearm.
+    /// @param message Explanation from the background compressor; original `.nii` is retained.
+    void OnCompressionError(const QString& message);
     void OnCheckboxShow1DView(bool bShow); // Shows or hides the 1D plot window.
     void OnCheckboxShowMapView(bool bShow); // Shows or hides the derived-map window.
     void OnCheckboxNoPreview(bool bNoPreview); // Updates no-preview recording behavior.
@@ -175,6 +183,8 @@ private:
     OCTClient* m_client; // Owned remote command/control client.
     DataTransferClient* m_clientFileTransfer; // Owned background output-transfer client.
     QThread m_threadFileTransfer; // Event loop owning file-transfer operations.
+    NiftiCompressionWorker* m_niftiCompressionWorker; // Owns serial gzip work outside acquisition.
+    QThread m_threadNiftiCompression; // Event loop that prevents gzip from blocking rearm/UI work.
     qlonglong m_nFileNumberCount; // Numeric suffix for successive tile/volume filenames.
     RecordingFileNamer m_recordingFileNamer; // Expands custom names and tracks tile groups per Record.
 

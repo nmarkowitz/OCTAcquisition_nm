@@ -53,6 +53,10 @@ signals:
     void Stopped();
     void Processed3DDataSaved(const QString& filename); // Publishes the completed processed volume path.
     void RawDataSaved(const QString& filename); // Publishes the completed raw volume path.
+    /// Sends a closed main NIfTI file to the independent compression worker when enabled.
+    /// @param filename Absolute finalized `.nii` path that is no longer owned by this recorder.
+    /// @param rawData True for spectral/raw NIfTI and false for processed NIfTI.
+    void NiftiFileReadyForCompression(const QString& filename, bool rawData);
     void SurfaceFindingDataAvailable(const float* data, int nsize, int offset, int depth); // Relays surface results.
     void MapsSaved(const QStringList& filenames); // Publishes derived map paths.
     void StopRequested(); // Queues writer closure onto this recorder object's thread.
@@ -112,6 +116,7 @@ private:
     int         m_nFrameTarget; // Frames required before automatic recorder completion.
     bool m_bRawData; // Selects raw signed/unsigned source input instead of processed float input.
     bool m_bSave12BitRaw; // Selects packed 12-bit writer instead of a raw NIfTI container.
+    bool m_bCompressNifti; // Queues closed `.nii` output for background gzip compression.
     int m_nStartFrame; // Absolute source frame corresponding to output frame index zero.
     bool        m_bEmitStopSignal; // Mirrors AutoStop3D and gates the completion signal.
     bool m_bDualSource; // True when input contains two simultaneous source-channel layouts.

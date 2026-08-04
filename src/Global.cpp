@@ -61,6 +61,9 @@ void Global::Initialize()
         mSettingsGeneral["TilesInTiling2"] = legacyTilesPerAcquisition;
     if (!mSettingsGeneral.contains("AcquisitionLabels"))
         mSettingsGeneral["AcquisitionLabels"] = "";
+    // Compression is opt-in so upgrading cannot unexpectedly add CPU/disk work or remove `.nii` files.
+    if (!mSettingsGeneral.contains("Compression"))
+        mSettingsGeneral["Compression"] = false;
     if (mSettingsGeneral["SurfaceFindingDepth"].toInt() == 0)
     {
         mSettingsGeneral["SurfaceFindingDepth"] = 70;

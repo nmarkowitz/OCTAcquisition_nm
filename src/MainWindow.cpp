@@ -44,6 +44,7 @@
 #include <QDateTime>
 #include "DialogConnectServer.h"
 #include "DataTransferClient.h"
+#include "NiftiCompressionWorker.h"
 #include <QJsonDocument>
 #include <QFile>
 
@@ -187,6 +188,22 @@ MainWindow::MainWindow(QWidget *parent) :
     connect(m_rawdataRecorder, SIGNAL(Stopped()), SLOT(OnRecorderStopped()), Qt::QueuedConnection);
     connect(m_rawdataRecorder, SIGNAL(RawDataSaved(QString)), SLOT(OnRawDataSaved(QString)), Qt::QueuedConnection);
 
+    // Serialize optional gzip work on a thread independent of both acquisition recorders.
+    m_niftiCompressionWorker = new NiftiCompressionWorker;
+    m_niftiCompressionWorker->moveToThread(&m_threadNiftiCompression);
+    // Delete the worker in its own affinity context when the compression event loop finishes.
+    connect(&m_threadNiftiCompression, SIGNAL(finished()),
+            m_niftiCompressionWorker, SLOT(deleteLater()));
+    connect(m_dataRecorder, SIGNAL(NiftiFileReadyForCompression(QString,bool)),
+            m_niftiCompressionWorker, SLOT(CompressFile(QString,bool)), Qt::QueuedConnection);
+    connect(m_rawdataRecorder, SIGNAL(NiftiFileReadyForCompression(QString,bool)),
+            m_niftiCompressionWorker, SLOT(CompressFile(QString,bool)), Qt::QueuedConnection);
+    connect(m_niftiCompressionWorker, SIGNAL(FileReady(QString,bool)),
+            SLOT(OnCompressedNiftiReady(QString,bool)), Qt::QueuedConnection);
+    connect(m_niftiCompressionWorker, SIGNAL(Error(QString)),
+            SLOT(OnCompressionError(QString)), Qt::QueuedConnection);
+    m_threadNiftiCompression.start();
+
     // Create one reusable non-modal error dialog owned by the main window.
     m_dlgMessage = new QMessageBox(QMessageBox::Critical, "Error", "", QMessageBox::Ok, this, Qt::Tool|Qt::MSWindowsFixedSizeDialogHint);
     m_dlgMessage->setModal(false);
@@ -279,6 +296,8 @@ MainWindow::~MainWindow()
     m_threadDataSource.quit();
     m_threadVolumeReader.quit();
     m_threadFileTransfer.quit();
+    // Let an active gzip call return; unstarted requests leave their original `.nii` files intact.
+    m_threadNiftiCompression.quit();
     // Join every worker so no queued callback can access MainWindow during destruction.
     m_threadDataRecorder.wait();
     m_threadRawDataRecorder.wait();
@@ -286,6 +305,7 @@ MainWindow::~MainWindow()
     m_threadDataSource.wait();
     m_threadVolumeReader.wait();
     m_threadFileTransfer.wait();
+    m_threadNiftiCompression.wait();
     // Schedule deletion of worker objects and all lazily created data sources.
     m_dataRecorder->deleteLater();
     m_rawdataRecorder->deleteLater();
@@ -550,6 +570,23 @@ void MainWindow::OnRawDataSaved(const QString &filename)
             m_clientFileTransfer->Connect();
         }
     }
+}
+
+void MainWindow::OnCompressedNiftiReady(const QString& filename, bool rawData)
+{
+    // Reuse the established UI/display/transfer paths only after gzip has a final usable filename.
+    if (rawData)
+        OnRawDataSaved(filename);
+    else
+        On3DDataSaved(filename);
+}
+
+void MainWindow::OnCompressionError(const QString& message)
+{
+    // Compression is downstream of a valid closed `.nii`; it must never abort the next TTL tile.
+    qWarning() << message;
+    m_dlgMessage->setText(message);
+    m_dlgMessage->show();
 }
 
 /// Opens a completed processed volume for viewing and optionally queues it for transfer.

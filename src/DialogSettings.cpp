@@ -83,6 +83,7 @@ void DialogSettings::SetSettings(const QVariantMap &map)
     ui->spinBoxTilesInTiling1->setValue(map.value("TilesInTiling1", 0).toInt());
     ui->spinBoxTilesInTiling2->setValue(map.value("TilesInTiling2", 0).toInt());
     ui->lineEditAcquisitionLabels->setText(map.value("AcquisitionLabels").toString());
+    ui->checkBoxCompression->setChecked(map.value("Compression", false).toBool());
     ui->lineEditExportFolder->setText(map["ExportFolder"].toString());
     ui->lineEditExportFolder->setCursorPosition(ui->lineEditExportFolder->text().size());
     ui->comboBoxExportDataFormat->setCurrentIndex(map["ExportDataFormat"].toInt());
@@ -138,6 +139,7 @@ QVariantMap DialogSettings::GetSettings()
     map["TilesInTiling1"] = ui->spinBoxTilesInTiling1->value();
     map["TilesInTiling2"] = ui->spinBoxTilesInTiling2->value();
     map["AcquisitionLabels"] = ui->lineEditAcquisitionLabels->text().trimmed();
+    map["Compression"] = ui->checkBoxCompression->isChecked();
     map["ExportFolder"] = ui->lineEditExportFolder->text().trimmed();
     map["ExportDataFormat"] = ui->comboBoxExportDataFormat->currentIndex();
     map["ExportSliceDirection"] = ui->comboBoxExportSliceDirection->currentIndex();

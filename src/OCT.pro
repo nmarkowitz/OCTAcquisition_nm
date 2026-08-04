@@ -19,6 +19,7 @@ SOURCES += main.cpp\
         MainWindow.cpp \
     Raw12BitWriter.cpp \
     RecordingFileNamer.cpp \
+    NiftiCompressionWorker.cpp \
     SweptSourceDigitizer.cpp \
     WidgetToolBox.cpp \
     PanelScanPattern.cpp \
@@ -72,6 +73,7 @@ HEADERS  += MainWindow.h \
     IoBuffer.h \
     Raw12BitWriter.h \
     RecordingFileNamer.h \
+    NiftiCompressionWorker.h \
     PrintVar.h \
     SweptSourceDigitizer.h \
     WidgetToolBox.h \
@@ -162,6 +164,7 @@ INCLUDEPATH += "QVTKWidget" \
                 "$$VTK_DIR/include/vtk-5.10" \
                 "$$FFTW_DIR" \
                 "$$NIFTI_DIR/include/nifti" \
+                "$$ZLIB_DIR/include" \
                 "$$SAPERA_BUNDLED_DIR/Classes/Basic" \
                 "$$SAPERA_BUNDLED_DIR/Include" \
                 "C:/AlazarTech/ATS-SDK/25.1.0/Samples_C/Include"
