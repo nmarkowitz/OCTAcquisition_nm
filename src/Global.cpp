@@ -50,6 +50,17 @@ void Global::Initialize()
         mSettingsGeneral["ActivateDataset"] = true;
         mSettingsGeneral["ShowMenuBar"] = true;
     }
+    // Older installations have no naming keys; empty template preserves their legacy filenames.
+    if (!mSettingsGeneral.contains("FileNameTemplate"))
+        mSettingsGeneral["FileNameTemplate"] = "";
+    // Migrate the previous single group size into both tilings so existing behavior is preserved.
+    const int legacyTilesPerAcquisition = mSettingsGeneral.value("TilesPerAcquisition", 0).toInt();
+    if (!mSettingsGeneral.contains("TilesInTiling1"))
+        mSettingsGeneral["TilesInTiling1"] = legacyTilesPerAcquisition;
+    if (!mSettingsGeneral.contains("TilesInTiling2"))
+        mSettingsGeneral["TilesInTiling2"] = legacyTilesPerAcquisition;
+    if (!mSettingsGeneral.contains("AcquisitionLabels"))
+        mSettingsGeneral["AcquisitionLabels"] = "";
     if (mSettingsGeneral["SurfaceFindingDepth"].toInt() == 0)
     {
         mSettingsGeneral["SurfaceFindingDepth"] = 70;

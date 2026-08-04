@@ -3,6 +3,7 @@
 #include <QFileDialog>
 #include <QMessageBox>
 #include "Global.h"
+#include "RecordingFileNamer.h"
 
 DialogSettings::DialogSettings(QWidget *parent) :
     QDialog(parent),
@@ -59,6 +60,17 @@ void DialogSettings::OnOK()
         QMessageBox::warning(this, "Error", "Please select dataset folder");
         return;
     }
+    // Validate placeholder spelling and acquisition grouping before persisting naming policy.
+    const QString namingError = RecordingFileNamer::Validate(
+        ui->lineEditFileNameTemplate->text(),
+        ui->spinBoxTilesInTiling1->value(),
+        ui->spinBoxTilesInTiling2->value(),
+        ui->lineEditAcquisitionLabels->text());
+    if (!namingError.isEmpty())
+    {
+        QMessageBox::warning(this, "Invalid File Name Template", namingError);
+        return;
+    }
     QDialog::accept();
 }
 
@@ -66,6 +78,11 @@ void DialogSettings::SetSettings(const QVariantMap &map)
 {
     ui->lineEditDatasetFolder->setText(map["DatasetFolder"].toString());
     ui->lineEditDatasetFolder->setCursorPosition(ui->lineEditDatasetFolder->text().size());
+    // Restore optional custom naming; absent keys from older settings retain legacy behavior.
+    ui->lineEditFileNameTemplate->setText(map.value("FileNameTemplate").toString());
+    ui->spinBoxTilesInTiling1->setValue(map.value("TilesInTiling1", 0).toInt());
+    ui->spinBoxTilesInTiling2->setValue(map.value("TilesInTiling2", 0).toInt());
+    ui->lineEditAcquisitionLabels->setText(map.value("AcquisitionLabels").toString());
     ui->lineEditExportFolder->setText(map["ExportFolder"].toString());
     ui->lineEditExportFolder->setCursorPosition(ui->lineEditExportFolder->text().size());
     ui->comboBoxExportDataFormat->setCurrentIndex(map["ExportDataFormat"].toInt());
@@ -117,6 +134,10 @@ QVariantMap DialogSettings::GetSettings()
 {
     QVariantMap map;
     map["DatasetFolder"] = ui->lineEditDatasetFolder->text().trimmed();
+    map["FileNameTemplate"] = ui->lineEditFileNameTemplate->text().trimmed();
+    map["TilesInTiling1"] = ui->spinBoxTilesInTiling1->value();
+    map["TilesInTiling2"] = ui->spinBoxTilesInTiling2->value();
+    map["AcquisitionLabels"] = ui->lineEditAcquisitionLabels->text().trimmed();
     map["ExportFolder"] = ui->lineEditExportFolder->text().trimmed();
     map["ExportDataFormat"] = ui->comboBoxExportDataFormat->currentIndex();
     map["ExportSliceDirection"] = ui->comboBoxExportSliceDirection->currentIndex();

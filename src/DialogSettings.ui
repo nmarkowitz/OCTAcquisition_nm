@@ -6,7 +6,7 @@
    <rect>
     <x>0</x>
     <y>0</y>
-    <width>527</width>
+    <width>850</width>
     <height>1016</height>
    </rect>
   </property>
@@ -62,7 +62,7 @@
         </item>
        </widget>
       </item>
-      <item row="5" column="1">
+      <item row="10" column="1">
        <widget class="QCheckBox" name="checkBoxSaveComplexData">
         <property name="text">
          <string>Save complex processed data</string>
@@ -79,14 +79,14 @@
         </property>
        </widget>
       </item>
-      <item row="4" column="0">
+      <item row="9" column="0">
        <widget class="QLabel" name="label_5">
         <property name="text">
          <string>Storage Format</string>
         </property>
        </widget>
       </item>
-      <item row="4" column="1" colspan="2">
+      <item row="9" column="1" colspan="2">
        <widget class="QComboBox" name="comboBoxStorageFormat">
         <property name="focusPolicy">
          <enum>Qt::ClickFocus</enum>
@@ -137,7 +137,7 @@
         </property>
        </widget>
       </item>
-      <item row="7" column="0" colspan="2">
+      <item row="12" column="0" colspan="2">
        <widget class="QCheckBox" name="checkBoxOpenImageViewer">
         <property name="text">
          <string>Open default image viewer after one click export</string>
@@ -147,7 +147,7 @@
       <item row="1" column="1">
        <widget class="QLineEdit" name="lineEditExportFolder"/>
       </item>
-      <item row="6" column="1">
+      <item row="11" column="1">
        <widget class="QCheckBox" name="checkBoxSave12BitData">
         <property name="text">
          <string>Save 12-bit raw data</string>
@@ -172,6 +172,96 @@
        <widget class="QPushButton" name="pushButtonChangeDatasetFolder">
         <property name="text">
          <string>Change</string>
+        </property>
+       </widget>
+      </item>
+      <item row="4" column="0">
+       <widget class="QLabel" name="labelFileNameTemplate">
+        <property name="text">
+         <string>File Name Template</string>
+        </property>
+       </widget>
+      </item>
+      <item row="4" column="1" colspan="2">
+       <widget class="QLineEdit" name="lineEditFileNameTemplate">
+        <property name="minimumSize">
+         <size>
+          <width>590</width>
+          <height>0</height>
+         </size>
+        </property>
+        <property name="toolTip">
+         <string>Optional filename without a folder. Use $chunk$ for the tile, $acq$ for an acquisition label, $type$ for processed/spectral, and $remote$ for the remote name. The correct extension is added automatically.</string>
+        </property>
+        <property name="placeholderText">
+         <string>sub-MF283_sample-slice100_acq-$acq$_chunk-$chunk$_OCT</string>
+        </property>
+       </widget>
+      </item>
+      <item row="5" column="0">
+       <widget class="QLabel" name="labelTilesInTiling1">
+        <property name="text">
+         <string>Tiles in Tiling 1</string>
+        </property>
+       </widget>
+      </item>
+      <item row="5" column="1" colspan="2">
+       <widget class="QSpinBox" name="spinBoxTilesInTiling1">
+        <property name="toolTip">
+         <string>After this many tiles, Tiling 2 starts with $chunk$ reset to 0001 and $acq$ advanced. Zero disables tiling boundaries.</string>
+        </property>
+        <property name="specialValueText">
+         <string>No automatic reset</string>
+        </property>
+        <property name="maximum">
+         <number>999999</number>
+        </property>
+       </widget>
+      </item>
+      <item row="6" column="0">
+       <widget class="QLabel" name="labelTilesInTiling2">
+        <property name="text">
+         <string>Tiles in Tiling 2</string>
+        </property>
+       </widget>
+      </item>
+      <item row="6" column="1" colspan="2">
+       <widget class="QSpinBox" name="spinBoxTilesInTiling2">
+        <property name="toolTip">
+         <string>Expected tiles in the second mosaic tiling. This can differ from Tiling 1.</string>
+        </property>
+        <property name="specialValueText">
+         <string>Not configured</string>
+        </property>
+        <property name="maximum">
+         <number>999999</number>
+        </property>
+       </widget>
+      </item>
+      <item row="7" column="0">
+       <widget class="QLabel" name="labelAcquisitionLabels">
+        <property name="text">
+         <string>Acquisition Labels</string>
+        </property>
+       </widget>
+      </item>
+      <item row="7" column="1" colspan="2">
+       <widget class="QLineEdit" name="lineEditAcquisitionLabels">
+        <property name="toolTip">
+         <string>Optional semicolon-separated labels used by $acq$, one label per acquisition group.</string>
+        </property>
+        <property name="placeholderText">
+         <string>normal0deg; normal90deg</string>
+        </property>
+       </widget>
+      </item>
+      <item row="8" column="0" colspan="3">
+       <widget class="QLabel" name="labelFileNameTemplateHelp">
+        <property name="text">
+         <string>Example: labels normal0deg; normal90deg plus Tiling 1 and Tiling 2 counts produce ...acq-normal0deg_chunk-0001_OCT.nii, then restart chunk at 0001 for normal90deg. Leave the template empty to keep legacy names.</string>
+        </property>
+        <property name="wordWrap">
+         <bool>true</bool>
         </property>
        </widget>
       </item>

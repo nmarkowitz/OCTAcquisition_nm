@@ -18,6 +18,7 @@ SOURCES += main.cpp\
     IoBuffer.cpp \
         MainWindow.cpp \
     Raw12BitWriter.cpp \
+    RecordingFileNamer.cpp \
     SweptSourceDigitizer.cpp \
     WidgetToolBox.cpp \
     PanelScanPattern.cpp \
@@ -70,6 +71,7 @@ HEADERS  += MainWindow.h \
     ImageProcessor.h \
     IoBuffer.h \
     Raw12BitWriter.h \
+    RecordingFileNamer.h \
     PrintVar.h \
     SweptSourceDigitizer.h \
     WidgetToolBox.h \

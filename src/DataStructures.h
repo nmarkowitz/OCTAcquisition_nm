@@ -18,6 +18,10 @@ struct SettingsGeneral
     };
 
     QString     datasetFolder;
+    QString     fileNameTemplate; // Optional stem containing recording filename placeholders.
+    int         tilesInTiling1; // Expected tile count before the first mosaic tiling ends.
+    int         tilesInTiling2; // Independently configured tile count for the second mosaic tiling.
+    QString     acquisitionLabels; // Semicolon-separated human labels substituted into `$acq$`.
     QString     exportFolder;
     int     exportDataFormat;
     int     exportSliceDirection;

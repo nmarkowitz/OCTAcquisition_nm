@@ -1,97 +1,152 @@
+/// @file DataRecorder.cpp
+/// Implements raw/processed frame persistence and finite-volume completion signaling used by the
+/// external TTL tile barrier in `MainWindow`.
+// Declare the recorder implemented in this translation unit.
 #include "DataRecorder.h"
+// Retained temporary-directory support for legacy recording workflows.
 #include <QTemporaryDir>
+// Provide recorder diagnostics and generated filename output.
 #include <QDebug>
+// Provide NIfTI format constants such as datatype and file type identifiers.
 #include "nifti1.h"
+// Provide the C NIfTI I/O declarations used by associated writer classes.
 #include "nifti1_io.h"
+// Test whether optional focus files already exist.
 #include <QFile>
+// Read global scan mode and application settings.
 #include "Global.h"
+// Provide path metadata helpers retained by recording code.
 #include <QFileInfo>
+// Provide mathematical functions used by related recorder processing.
 #include <math.h>
+// Hold recorder/map ownership mutexes through exception-safe scopes.
 #include <QMutexLocker>
+// Provide surface-finding data types used by the mapping pipeline.
 #include "surface_finder/SurfaceFind.h"
+// Create and configure one asynchronous 3D map processor per scan ID.
 #include "MapProcessor.h"
-#include <QMutexLocker>
+// Provide timestamp support retained by diagnostics and related output naming.
 #include <QDateTime>
+// Fit focus surfaces after a processed volume completes.
 #include "DataProcessor.h"
+// Retain volume-reading declarations used by associated recorder workflows.
 #include "VolumeReader.h"
 
+/// Initializes deterministic recorder settings and starts every map-processing worker thread.
+/// @param parent Optional Qt owner; the application normally moves this object to a recorder thread.
 DataRecorder::DataRecorder(QObject *parent) : QObject(parent),
-    m_bRecording(false),
-    m_bCropping(false),
     m_nFrameCount(0),
+    m_bCropping(false),
+    m_bRecording(false),
+    m_nSizeX(0),
+    m_nSizeZ(0),
+    m_nCropX0(0),
+    m_nCropX1(0),
+    m_nCropY0(0),
+    m_nCropY1(0),
     m_nFrameTarget(0),
     m_bRawData(false),
     m_bSave12BitRaw(false),
     m_nStartFrame(-1),
     m_bEmitStopSignal(true),
     m_bDualSource(false),
-    m_nVolumeDataSize(0),
     m_bOutputComplex(false),
+    m_bOutputCombinedOnly(false),
+    m_bOutput2DMapOnly(false),
+    m_nVolumeDataSize(0),
     m_nAScanRepeats(1),
     m_nBScanRepeats(1),
-    m_bOutput2DMapOnly(false),
     m_bUseSurfaceFinding(true),
-    m_nSurfaceFindingOffset(15),
     m_nSurfaceFindingDepth(70),
+    m_nSurfaceFindingOffset(15),
+    m_bSaveSurfaceFinding(false),
+    m_bSaveCropped3DVolume(false),
     m_dataFocus(NULL),
-    m_dataFocus2(NULL)
+    m_dataFocus2(NULL),
+    m_bSecondAngle(false),
+    m_bSaveCroppedByFocus(false),
+    m_bOutputFocus(false)
 {
+    // Queue physical writer closure through a signal so it runs with this object's thread affinity.
     connect(this, SIGNAL(StopRequested()), SLOT(DoClose()));
+    // Start the fixed map-processing pool once; processors are assigned round-robin later.
     for (int i = 0; i < PROCESSOR_THREAD_NUM; i++)
         m_threadMapProcessor[i].start();
 }
 
+/// Stops output, joins every processing thread, and releases processors/focus arrays.
 DataRecorder::~DataRecorder()
 {
+    // Stop accepting frames and request closure of any open file writer.
     Stop();
+    // Ask every worker event loop to finish, then block until its thread has exited.
     for (int i = 0; i < PROCESSOR_THREAD_NUM; i++)
     {
         m_threadMapProcessor[i].quit();
         m_threadMapProcessor[i].wait();
     }
+    // Schedule deletion of any per-scan processors still tracked at shutdown.
     ClearMapProcessors();
+    // Delete the first-angle focus array when it was allocated.
     if (m_dataFocus)
         delete[] m_dataFocus;
     m_dataFocus = NULL;
+    // Delete the second-angle focus array independently.
     if (m_dataFocus2)
         delete[] m_dataFocus2;
     m_dataFocus2 = NULL;
 }
 
+/// Schedules deletion of all per-scan map processors and empties the ownership map.
 void DataRecorder::ClearMapProcessors()
 {
-    QList<qlonglong> keys = m_mapProcessors.keys();
+    QList<qlonglong> keys = m_mapProcessors.keys(); // Snapshot avoids mutating while iterating keys.
+    // Use each processor's owning thread event loop for safe QObject deletion.
     foreach (qlonglong n, keys)
         m_mapProcessors[n]->deleteLater();
+    // Remove all scan-ID-to-pointer associations after scheduling deletion.
     m_mapProcessors.clear();
 }
 
+/// Loads raw voxel bytes from a NIfTI file after its fixed 352-byte header.
+/// @param fn Input filename.
+/// @param nBytes Number of payload bytes to copy.
+/// @param buffer Caller-owned writable destination.
 void LoadRawNifti(const QString& fn, int nBytes, void* buffer)
 {
-    FILE* fp = fopen(qPrintable(fn), "rb");
+    FILE* fp = fopen(qPrintable(fn), "rb"); // C file handle opened in binary read mode.
+    // A null handle means the optional focus file is unavailable; leave destination unchanged.
     if (fp)
     {
+        // Skip the 348-byte NIfTI header plus four-byte extension marker used by this file layout.
         fseek(fp, 352, SEEK_SET);
+        // Read the requested payload as one block into caller-owned memory.
         fread(buffer, nBytes, 1, fp);
+        // Release the operating-system file handle.
         fclose(fp);
     }
 }
 
+/// Opens the configured output writer, optionally loads focus data, and begins accepting frames.
 void DataRecorder::Start()
 {
+    // Main volume output is unnecessary for map-only processed recording, but raw data still writes.
     if (!m_bOutput2DMapOnly || m_bRawData)
     {
-        bool bSuccess = false;
+        bool bSuccess = false; // Becomes true only when the selected writer opens its destination.
+        // Packed 12-bit raw output uses its specialized writer and explicit frame geometry.
         if (m_bRawData && m_bSave12BitRaw)
             bSuccess = m_raw12BitWriter.Open(qPrintable(m_strFilename), m_nSizeX*m_nSizeZ*(m_bDualSource?2:1), m_nFrameTarget);
         else
         {
+            // All other output uses the prepared NIfTI header and destination path.
             bSuccess = m_niftiWriter.Open(qPrintable(m_strFilename), m_niftiHeader);
             // if (m_bOutputFocus)
             // {
 
             // }
         }
+        // Stop immediately and notify the UI when no output file could be created.
         if (!bSuccess)
         {
             Stop();
@@ -100,35 +155,43 @@ void DataRecorder::Start()
             return;
         }
     }
+    // Processed focus-relative cropping may reuse a focus map saved by an earlier acquisition.
     if (!m_bRawData && m_bSaveCroppedByFocus)
     {
-        QString fn = (m_bSecondAngle?"e://focus2nd.nii":"e://focus.nii");
+        QString fn = (m_bSecondAngle?"e://focus2nd.nii":"e://focus.nii"); // Legacy focus path.
+        // Allocate/load only when the selected focus file exists.
         if (QFile::exists(fn))
         {
-            float* focus = NULL;
+            float* focus = NULL; // Newly allocated focus array to populate, if one is needed.
+            // Create first-angle storage only once.
             if (!m_bSecondAngle && !m_dataFocus)
             {
                 focus = m_dataFocus = new float[m_nSizeX*m_niftiHeader.dim[3]];
             }
+            // Create second-angle storage independently only once.
             else if (m_bSecondAngle && !m_dataFocus2)
             {
                 focus = m_dataFocus2 = new float[m_nSizeX*m_niftiHeader.dim[3]];
             }
+            // Load exactly one X-by-frame focus plane into the new allocation.
             if (focus)
             {
                 LoadRawNifti(fn, sizeof(float)*m_nSizeX*m_niftiHeader.dim[3], focus);
             }
         }
     }
-    m_nFrameCount = 0;
-    m_bRecording = true;
+    m_nFrameCount = 0; // First accepted frame becomes output frame zero for this file.
+    m_bRecording = true; // Permit `WriteFrame()` to send data to the selected writer.
 }
 
+/// Stops accepting frames, updates final metadata, and requests asynchronous writer closure.
 void DataRecorder::Stop()
 {
+    // Finalize the recorded frame dimension before closing an open NIfTI file.
     if (m_niftiWriter.IsOpen())
     {
-        NiftiHeader h;
+        NiftiHeader h; // Temporary copy of the writer's current header.
+        // Read, update, and write back the actual number of frames received.
         m_niftiWriter.GetHeader(&h);
         h.dim[3] = m_nFrameCount;
         m_niftiWriter.UpdateHeader(h);
@@ -141,42 +204,55 @@ void DataRecorder::Stop()
 //            m_niftiWriter.UpdateHeader(h);
 //        }
 //        //    m_niftiWriter.Close();
+        // Queue `DoClose()` so writer shutdown occurs on this QObject's worker thread.
         emit StopRequested();
     }
+    // Packed raw output has no NIfTI header update but still requires queued closure.
     else if (m_raw12BitWriter.IsOpen())
     {
         emit StopRequested();
     }
+    // Fit and save the focus surface after a processed recording that requested focus output.
     if (m_bOutputFocus && !m_bRawData)
     {
-        float* focus = m_bSecondAngle?m_dataFocus2:m_dataFocus;
-        DataProcessor ps;
+        float* focus = m_bSecondAngle?m_dataFocus2:m_dataFocus; // Selected angle's focus plane.
+        DataProcessor ps; // Local processing helper used only for Y-direction surface fitting.
+        // Replace raw focus samples with the fitted focus trajectory in the same allocation.
         ps.FocusFittingOnY(focus, m_nSizeX, m_niftiHeader.dim[3], focus);
+        // Update slice data in the main output before it is closed by the queued request.
         m_niftiWriter.UpdateSliceData(focus, 1, 0);
         // save the focus
-        NiftiWriter w;
-        NiftiHeader h2 = m_niftiHeader;
+        NiftiWriter w; // Independent writer for the standalone 2D focus file.
+        NiftiHeader h2 = m_niftiHeader; // Header copy reshaped from volume to 2D focus plane.
+        // Express the focus output as a two-dimensional X-by-frame image.
         h2.dim[0] = 2;
         h2.dim[1] = m_nSizeX;
         h2.dim[2] = h2.dim[3];
         h2.dim[3] = 1;
-        QString fn; // Global::mSettingsGeneral["DatasetFolder"].toString() + (m_bSecondAngle?"/focus2nd.nii":"/focus.nii");
+        QString fn; // Focus output path, selected below by acquisition angle.
         fn = (m_bSecondAngle?"e://focus2nd.nii":"e://focus.nii");
+        // Convert separators to the Windows form expected by the legacy writer path.
         fn.replace("/", "\\");
+        // Write the complete focus plane as one float block, then close the independent file.
         w.Open(qPrintable(fn), h2);
         w.WriteDataBlock(focus, h2.dim[1]*h2.dim[2]*sizeof(float), 0);
         w.Close();
         qDebug() << fn;
     }
-    m_bRecording = false;
+    m_bRecording = false; // Reject later queued frames for this completed recorder session.
 }
 
+/// Closes both writer implementations; calling close on an unused writer is harmless.
 void DataRecorder::DoClose()
 {
+    // Close the NIfTI writer when it owns the main output path.
     m_niftiWriter.Close();
+    // Close the packed raw writer when it owns the main output path.
     m_raw12BitWriter.Close();
 }
 
+// The following fully commented legacy implementation previously wrote AIP/MIP and polarization
+// maps directly from DataRecorder. It is not compiled; active map output now belongs to MapProcessor.
 //void DataRecorder::WriteProcessedMaps()
 //{
 //    if (m_nAScanRepeats > 1 || m_nBScanRepeats > 1)
@@ -255,25 +331,43 @@ void DataRecorder::DoClose()
 //        emit MapsSaved(filenames);
 //}
 
+/// Accepts one handler-owned raw frame and writes it when it falls inside the configured window.
+/// @param buffer Non-owning signed-16-bit raw sample array.
+/// @param nSize Number of raw samples in `buffer`.
+/// @param frame_number Absolute source frame sequence.
+/// @param scan_id Scan correlation identifier; raw writing does not otherwise use it.
 void DataRecorder::OnSourceDataAvailable(const qint16* buffer, int nSize, int frame_number, qlonglong scan_id)
 {
+    Q_UNUSED(scan_id); // Raw output ordering is determined by frame number and recorder session.
 //    if (frame_number > 600)
 //        qDebug() << "raw " << frame_number;
+    // Ignore frames emitted before Record established its starting source-frame position.
     if (frame_number >= m_nStartFrame)
     {
+        // A non-positive target is open-ended; otherwise accept only the finite target window.
         if (m_nFrameTarget <= 0 || (frame_number-m_nStartFrame) < m_nFrameTarget)
+            // Convert sample count to bytes and rebase the absolute frame number to file index zero.
             WriteFrame((const char*)buffer, nSize*sizeof(qint16), frame_number-m_nStartFrame);
     }
 }
 
+/// Routes one processed 3D frame into the `MapProcessor` associated with its scan ID.
+/// @param data Non-owning processed floating-point frame.
+/// @param data_size Number of floats available at `data`.
+/// @param frame_number Absolute source-frame sequence represented by this data.
+/// @param scan_id Identifier used to find or create the correct per-volume processor.
+/// @param second_angle True when this frame belongs to the secondary acquisition angle.
 void DataRecorder::FillBuffer(const float *data, int data_size, int frame_number, qlonglong scan_id, bool second_angle)
 {
-    static qlonglong ncounter = 0;
-    QMutexLocker locker(&m_mutex);
+    static qlonglong ncounter = 0; // Persistent round-robin assignment counter for worker threads.
+    QMutexLocker locker(&m_mutex); // Protect processor creation, lookup, and frame submission.
+    // Create exactly one processor the first time a frame from this scan identifier arrives.
     if (!m_mapProcessors.contains(scan_id))
     {
-        MapProcessor* mp = new MapProcessor;
+        MapProcessor* mp = new MapProcessor; // QObject worker owned indirectly by the processor map.
+        // Distribute successive scan processors across the fixed 12-thread pool.
         mp->moveToThread(&(m_threadMapProcessor[(ncounter++)%PROCESSOR_THREAD_NUM]));
+        // Copy every processing/layout option before allocation because it determines buffer shape.
         mp->m_bOutputCombinedOnly = m_bOutputCombinedOnly;
         mp->m_bUseSurfaceFinding = m_bUseSurfaceFinding;
         mp->m_nSurfaceFindingDepth = m_nSurfaceFindingDepth;
@@ -283,30 +377,37 @@ void DataRecorder::FillBuffer(const float *data, int data_size, int frame_number
         mp->m_bOutputComplex = m_bOutputComplex;
         mp->m_bDualSource = m_bDualSource;
         // Call allocate AFTER above settings
+        // Allocate complete-volume/map storage using the now-populated settings.
         mp->Allocate(m_nSizeX, m_nFrameTarget, m_nSizeZ, data_size);
+        // Queue completion/error/map/surface results back to this recorder and its consumers.
         connect(mp, SIGNAL(VolumeProcessed(qlonglong)), SLOT(OnVolumeProcessed(qlonglong)), Qt::QueuedConnection);
         connect(mp, SIGNAL(Error(QString)), SIGNAL(Error(QString)));
         connect(mp, SIGNAL(MapsSaved(QStringList,qlonglong)), SIGNAL(MapsSaved(QStringList)));
         connect(mp, SIGNAL(MapsSaved(QStringList,qlonglong)), SLOT(OnMapSaved(QStringList,qlonglong))); //, Qt::QueuedConnection);
         connect(mp, SIGNAL(SurfaceFindingDataAvailable(const float*,int,int,int)), SIGNAL(SurfaceFindingDataAvailable(const float*,int,int,int)));
-        m_mapProcessors[scan_id] = mp;
-        mp->m_scanId = scan_id;
-        mp->m_strFilename = m_strFilename;
-        mp->m_niftiHeader = m_niftiHeader;
+        m_mapProcessors[scan_id] = mp; // Establish ownership/lookup before asynchronous work begins.
+        mp->m_scanId = scan_id; // Preserve correlation in completion callbacks.
+        mp->m_strFilename = m_strFilename; // Base filename used for derived output maps.
+        mp->m_niftiHeader = m_niftiHeader; // Geometry/datatype template for derived files.
         // call this last:
+        // Supply full dataset metadata and the selected angle's optional focus array last.
         mp->SetFocusSettings(m_mapDatasetInfo, m_bSecondAngle?m_dataFocus2:m_dataFocus);
-        mp->setProperty("SecondAngle", second_angle);
+        mp->setProperty("SecondAngle", second_angle); // Dynamic Qt property used by map output logic.
         qDebug() << "active map processors:" << m_mapProcessors.count();
     }
-    MapProcessor* mp = m_mapProcessors[scan_id];
+    MapProcessor* mp = m_mapProcessors[scan_id]; // Existing or newly created processor for this scan.
 
+    // Rebase the absolute source frame and copy its data into the processor's volume storage.
     mp->FillFrame(frame_number-m_nStartFrame, data);
 }
 
+/// Releases the `MapProcessor` after it announces whole-volume processing completion.
+/// @param scan_id Identifier of the processor/volume that completed.
 void DataRecorder::OnVolumeProcessed(qlonglong scan_id)
 {  
     // put processor to write queue
-    QMutexLocker locker(&m_mutex);
+    QMutexLocker locker(&m_mutex); // Protect map lookup/removal against frame and save callbacks.
+    // Ignore duplicate/late completion for a processor already removed.
     if (m_mapProcessors.contains(scan_id))
     {
         // m_processorWriteQueue << m_mapProcessors[scan_id];
@@ -317,60 +418,81 @@ void DataRecorder::OnVolumeProcessed(qlonglong scan_id)
     }
 }
 
+/// Starts derived-map writing for the first processor in the legacy serialization queue.
 void DataRecorder::ProcessMapWriteQueue()
 {
+    // Do nothing when no processor is awaiting map output.
     if (!m_processorWriteQueue.isEmpty())
     {
-        MapProcessor* mp = m_processorWriteQueue.first();
+        MapProcessor* mp = m_processorWriteQueue.first(); // Non-owning pointer still tracked in map.
+        // Ask that processor to synchronously/queued-write its completed derived maps.
         mp->WriteProcessedMaps();
     }
 }
 
+/// Removes a processor from map-write ownership after its files have been saved.
+/// @param filenames Derived paths already relayed through `MapsSaved`; unused locally.
+/// @param scan_id Identifier locating the processor that produced those files.
 void DataRecorder::OnMapSaved(const QStringList &filenames, qlonglong scan_id)
 {
-    Q_UNUSED(filenames);
+    Q_UNUSED(filenames); // The signal-to-signal connection publishes names to outside consumers.
 
-    QMutexLocker locker(&m_mutex);
+    QMutexLocker locker(&m_mutex); // Serialize queue/map cleanup with all processor callbacks.
     // release the processor
     if (m_mapProcessors.contains(scan_id))
     {
+        // Remove this processor from the legacy serialization queue and start the next one.
         m_processorWriteQueue.removeOne(m_mapProcessors[scan_id]);
         ProcessMapWriteQueue();
 
+        // Schedule QObject destruction on its worker thread, then remove the ownership entry.
         m_mapProcessors[scan_id]->deleteLater();
         m_mapProcessors.remove(scan_id);
         qDebug() << "************** map saved" << scan_id << "left" << m_processorWriteQueue.size(); // << QDateTime::currentDateTime();
     }
 }
 
+/// Accepts one processed frame, optionally feeds 3D mapping, and writes selected output planes.
+/// @param buffer Non-owning processed float array copied and retained by `DataStreamHandler`.
+/// @param nSize Number of floats in the complete processed layout.
+/// @param frame_number Absolute source-frame sequence represented by this result.
+/// @param scan_id Scan identifier used by per-volume map processing.
+/// @param second_angle True when this result came from the secondary acquisition angle.
 void DataRecorder::OnProcessedDataAvailable(const float *buffer, int nSize, int frame_number, qlonglong scan_id, bool second_angle)
 {
 //    qDebug() << "processed" << frame_number << m_nStartFrame;
+    // Ignore processed frames produced before this recording session's selected start frame.
     if (frame_number >= m_nStartFrame)
     {
-        int nBlocks = (m_bOutputCombinedOnly?5:7);
-        qlonglong datasize = m_bDualSource?(nSize/nBlocks):nSize;
+        int nBlocks = (m_bOutputCombinedOnly?5:7); // Plane count in the selected dual-source layout.
+        qlonglong datasize = m_bDualSource?(nSize/nBlocks):nSize; // Default floats written per frame.
     //    qDebug() << datasize;
 //        if (m_nBScanRepeats > 1)
 //            datasize /= m_nBScanRepeats;
+        // Accept open-ended output or frames that remain inside the finite target window.
         if (m_nFrameTarget <= 0 || (frame_number-m_nStartFrame) < m_nFrameTarget)
         {
             // buffer data
+            // Feed all processed 3D frames into derived-map/surface processing.
             if (Global::ptr()->GetScanMode() == Global::Mode3D && !m_bRawData)
             {
                 FillBuffer(buffer, nSize, frame_number, scan_id, second_angle);
             }
 
+            // Complex output writes the complex planes located after the initial processed blocks.
             if (m_bOutputComplex)
             {
-                datasize = m_bDualSource?(4*nSize/nBlocks):(2*nSize/3);
-                int offset = m_bDualSource?(3*nSize/nBlocks):(nSize/3);
+                datasize = m_bDualSource?(4*nSize/nBlocks):(2*nSize/3); // Complex floats to write.
+                int offset = m_bDualSource?(3*nSize/nBlocks):(nSize/3); // First complex float index.
+                // Rebase source frame to file index and convert float count to bytes.
                 WriteFrame((const char*)(buffer + offset), datasize*sizeof(float), frame_number - m_nStartFrame);
             }
             else
             {
+                // Non-3D dual-source output uses one third of its processed composite layout.
                 if (Global::ptr()->GetScanMode() != Global::Mode3D)
                     datasize = m_bDualSource?(nSize/3):nSize;
+                // Write intensity/standard processed data from the start of the buffer.
                 WriteFrame((const char*)(buffer), datasize*sizeof(float), frame_number - m_nStartFrame);
             }
             //    qDebug() << frame_number << "saved";
@@ -378,11 +500,17 @@ void DataRecorder::OnProcessedDataAvailable(const float *buffer, int nSize, int 
     }
 }
 
+/// Writes one accepted frame and stops/signals when the configured finite target is reached.
+/// @param buffer Non-owning byte view of raw or processed frame data.
+/// @param nFrameSizeInBytes Number of bytes to write for this frame.
+/// @param nframe Zero-based output frame index supplied to random-access writers.
 void DataRecorder::WriteFrame(const char* buffer, int nFrameSizeInBytes, int nframe)
 {
+    // Drop queued frames after `Stop()` has closed this recorder session.
     if (!m_bRecording)
         return;
 
+    // Cropped direct writing is disabled in this legacy branch; crop products use MapProcessor.
     if (m_bCropping)
     {
         // int length = m_nCropX1-m_nCropX0+1;
@@ -393,122 +521,146 @@ void DataRecorder::WriteFrame(const char* buffer, int nFrameSizeInBytes, int nfr
     }
     else
     {
+        // Skip the main processed volume only for map-only mode; raw output always writes.
         if (!m_bOutput2DMapOnly || m_bRawData)
         {
+            // Select packed 12-bit raw output when requested; otherwise use NIfTI block writing.
             if (m_bRawData && m_bSave12BitRaw)
                 m_raw12BitWriter.WriteFrameData(buffer, nframe);
             else
                 m_niftiWriter.WriteDataBlock(buffer, nFrameSizeInBytes, nframe);
         }
 
+        // Copy the first X-row of this frame into the selected angle's focus plane.
         if (m_bOutputFocus)
             memcpy((m_bSecondAngle?m_dataFocus2:m_dataFocus) + nframe*m_nSizeX, buffer, sizeof(float)*m_nSizeX);
     }
-    m_nFrameCount++;
+    m_nFrameCount++; // Count every accepted frame even when map-only mode suppressed main output.
 
+    // Finalize the recorder immediately after writing the last requested finite-volume frame.
     if (m_nFrameTarget > 0 && m_nFrameCount >= m_nFrameTarget)
     {    
         // if (m_bOutput2DMapOnly)
         //     QThread::msleep(1000);
 
+        // Update metadata, close writers asynchronously, fit focus data, and reject later frames.
         Stop();
 
+        // Notify processed-volume consumers after the last 3D processed frame is accepted.
         if (!m_bRawData && Global::ptr()->GetScanMode() == Global::Mode3D) // && !m_bOutputComplex)
         {
             emit Processed3DDataSaved(m_strFilename);
         }
+        // AutoStop3D currently gates the generic completion signal used by MainWindow's barrier.
         if (m_bEmitStopSignal)
             emit Stopped();
+        // Publish raw file completion independently of the generic Stopped signal.
         if (m_bRawData)
             emit RawDataSaved(m_strFilename);
     }
 }
 
+/// Converts the current recording settings into writer flags, frame targets, and a NIfTI header.
+/// @param map Complete acquisition/recording settings snapshot built by MainWindow.
 void DataRecorder::SetDataInfo(const QVariantMap &map)
 {
-    int nScanMode = Global::ptr()->GetScanMode();
-    m_bCropping = map.contains("Cropping");
-    m_bRawData = map["RawData"].toBool();
-    m_bSave12BitRaw = map["Save12BitRaw"].toBool();
-    m_bOutputFocus = (!m_bRawData && map["OutputFocus"].toBool());
-    m_nSizeX = map["SizeX"].toInt();
-    m_nAScanRepeats = map["AScanAveraging"].toInt();
+    int nScanMode = Global::ptr()->GetScanMode(); // Authoritative scan mode for output layout.
+    m_bCropping = map.contains("Cropping"); // Presence of crop map activates the legacy crop branch.
+    m_bRawData = map["RawData"].toBool(); // Select raw source versus processed handler input.
+    m_bSave12BitRaw = map["Save12BitRaw"].toBool(); // Select packed raw writer.
+    m_bOutputFocus = (!m_bRawData && map["OutputFocus"].toBool()); // Focus is processed-only.
+    m_nSizeX = map["SizeX"].toInt(); // Requested lateral width before repeat reshaping.
+    m_nAScanRepeats = map["AScanAveraging"].toInt(); // A-scan repeat dimension.
+    // Repeated A-scans are stored as the frame's effective X dimension in this layout.
     if (m_nAScanRepeats > 1)
         m_nSizeX = m_nAScanRepeats;
+    // Normalize B-scan repeat count to at least one.
     if (map["BScanAveraging"].toInt() > 1)
         m_nBScanRepeats = map["BScanAveraging"].toInt();
     else
         m_nBScanRepeats = 1;
 //    if (m_nBScanRepeats > 1 && m_bRawData)
 //        m_nSizeX *= m_nBScanRepeats;
-    m_nSizeZ = map["SizeZ"].toInt();
-    m_strFilename = map["Filename"].toString();
-    m_bDualSource = map["DualSource"].toBool();
-    m_bOutputCombinedOnly = map["OutputCombinedOnly"].toBool();
-    m_bEmitStopSignal = true;
+    m_nSizeZ = map["SizeZ"].toInt(); // Raw spectral/depth samples per A-line.
+    m_strFilename = map["Filename"].toString(); // Destination path for the upcoming file.
+    m_bDualSource = map["DualSource"].toBool(); // Select one- versus two-channel layout.
+    m_bOutputCombinedOnly = map["OutputCombinedOnly"].toBool(); // Select five- versus seven-block layout.
+    m_bEmitStopSignal = true; // Non-3D modes always announce finite target completion.
+    // In 3D, mirror the GUI's "Stop recording after N volumes"/AutoStop3D option.
     if (nScanMode == Global::Mode3D)
         m_bEmitStopSignal = map["AutoStop3D"].toBool();
 
-    m_bOutputComplex = map["SaveComplexData"].toBool();
-    m_bSaveCropped3DVolume = map["SaveCroppedVolume"].toBool();
-    m_bOutput2DMapOnly = false;
+    m_bOutputComplex = map["SaveComplexData"].toBool(); // Select complex processed planes.
+    m_bSaveCropped3DVolume = map["SaveCroppedVolume"].toBool(); // MapProcessor crop request.
+    m_bOutput2DMapOnly = false; // Default to writing the main volume as well as maps.
+    // Enable map-only output only for 3D mode when explicitly selected.
     if (nScanMode == Global::Mode3D)
         m_bOutput2DMapOnly = map["Save2DMapOnly"].toBool();
 
-    m_bSaveCroppedByFocus = map["SaveCroppedVolumeFocus"].toBool();
+    m_bSaveCroppedByFocus = map["SaveCroppedVolumeFocus"].toBool(); // Focus-relative crop request.
+    // Any cropped-volume mode routes output through MapProcessor rather than the main volume writer.
     if (m_bSaveCropped3DVolume || m_bSaveCroppedByFocus || map["SaveCroppedVolumeFixed"].toBool())
         m_bOutput2DMapOnly = true;
 
-    m_bSecondAngle = map["SecondAngle"].toBool();
+    m_bSecondAngle = map["SecondAngle"].toBool(); // Select focus storage/output for angle two.
 
-    m_nFrameTarget = map["FrameTarget"].toInt();
+    m_nFrameTarget = map["FrameTarget"].toInt(); // Generic explicit target before 3D override.
+    // 3D recording derives its finite frame count from Y size and averaging geometry.
     if (nScanMode == Global::Mode3D)
     {
         m_nFrameTarget = map["SizeY"].toInt()*m_nBScanRepeats;
+        // Repeated A-scans use one stored frame for every original X/Y position.
         if (m_nAScanRepeats > 1){
             m_nFrameTarget = map["SizeY"].toInt()*map["SizeX"].toInt();
         }
     }
 
-    m_bUseSurfaceFinding = map["UseSurfaceFinding"].toBool();
-    m_nSurfaceFindingDepth = map["SurfaceFindingDepth"].toInt();
-    m_nSurfaceFindingOffset = map["SurfaceFindingOffset"].toInt();
-    m_bSaveSurfaceFinding = map["SaveSurfaceFinding"].toBool();
+    m_bUseSurfaceFinding = map["UseSurfaceFinding"].toBool(); // Enable detection in MapProcessor.
+    m_nSurfaceFindingDepth = map["SurfaceFindingDepth"].toInt(); // Axial search depth.
+    m_nSurfaceFindingOffset = map["SurfaceFindingOffset"].toInt(); // Offset from detected surface.
+    m_bSaveSurfaceFinding = map["SaveSurfaceFinding"].toBool(); // Persist detected surface results.
 
+    // Begin with a standard single-file NIfTI-1 header supplied by the writer helper.
     m_niftiWriter.InitializeHeader(&m_niftiHeader, NIFTI_FTYPE_NIFTI1_1);
-    m_niftiHeader.datatype = m_bRawData?DT_UINT16:DT_FLOAT;
+    m_niftiHeader.datatype = m_bRawData?DT_UINT16:DT_FLOAT; // Raw unsigned 16-bit or processed float.
+    // Describe the default output as a three-dimensional volume.
     m_niftiHeader.dim[0] = 3;
     m_niftiHeader.dim[1] = m_bRawData?m_nSizeZ:m_nSizeX;
     m_niftiHeader.dim[2] = m_bRawData?m_nSizeX:(m_nSizeZ/2);
     m_niftiHeader.dim[3] = m_nFrameTarget;
     m_niftiHeader.dim[4] = 1;
     m_niftiHeader.dim[5] = 1;
+    // Add a fourth dimension when repeated B-scans must remain independently addressable.
     if (m_nBScanRepeats > 1)
     {
         m_niftiHeader.dim[0] = 4;
         m_niftiHeader.dim[3] = m_nBScanRepeats;
         m_niftiHeader.dim[4] = map["SizeY"].toInt();
     }
+    // Alternatively represent repeated A-scans as an explicit fourth dimension.
     else if (m_nAScanRepeats > 1)
     {
         m_niftiHeader.dim[0] = 4;
         m_niftiHeader.dim[3] = map["SizeX"].toInt();;
         m_niftiHeader.dim[4] = map["SizeY"].toInt();
     }
-    m_niftiHeader.pixdim[0] = 3;
+    m_niftiHeader.pixdim[0] = 3; // NIfTI qfac/dimension metadata retained by existing format logic.
+    // Convert GUI pixel spacing from micrometres to millimetres for NIfTI metadata.
     m_niftiHeader.pixdim[1] = map["PixelSizeX"].toFloat()/1000;
     m_niftiHeader.pixdim[2] = map["PixelSizeZ"].toFloat()/1000;
     m_niftiHeader.pixdim[3] = (nScanMode == Global::Mode3D?map["PixelSizeY"].toFloat()/1000:m_niftiHeader.pixdim[2]);
 
+    // Complex processed output concatenates two planes per source along dimension 1.
     if (!m_bRawData && m_bOutputComplex)
     {
         m_niftiHeader.dim[1] = m_nSizeX*(m_bDualSource?4:2);
     }
 
+    // Replace output X/Y dimensions with the inclusive crop rectangle when present.
     if (m_bCropping)
     {
         qDebug() << "cropping";
-        QVariantMap crop = map["Cropping"].toMap();
+        QVariantMap crop = map["Cropping"].toMap(); // Nested crop coordinate map.
         m_nCropX0 = crop["CropX0"].toInt();
         m_nCropX1 = crop["CropX1"].toInt();
         m_nCropY0 = crop["CropY0"].toInt();
@@ -517,8 +669,10 @@ void DataRecorder::SetDataInfo(const QVariantMap &map)
         m_niftiHeader.dim[2] = m_nCropY1 - m_nCropY0 + 1;
     }
 
+    // Recreate the selected angle's focus plane for the current X-by-frame dimensions.
     if (m_bOutputFocus)
     {
+        // Allocate second-angle focus storage without disturbing first-angle data.
         if (m_bSecondAngle)
         {
             if (m_dataFocus2)
@@ -527,16 +681,19 @@ void DataRecorder::SetDataInfo(const QVariantMap &map)
         }
         else
         {
+            // Allocate first-angle focus storage when recording the primary angle.
             if (m_dataFocus)
                 delete[] m_dataFocus;
             m_dataFocus = new float[m_nSizeX*m_niftiHeader.dim[3]];
         }
     }
 
+    // Empty legacy placeholder retained for formerly separate 3D setup.
     if (nScanMode == Global::Mode3D)
     {
     }
 
+    // Preserve the complete settings snapshot for any lazily created MapProcessor.
     m_mapDatasetInfo = map;
 }
 

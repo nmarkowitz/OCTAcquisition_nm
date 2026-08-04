@@ -1,3 +1,9 @@
+/// @file MainWindow.cpp
+/// Implements application orchestration. The swept-source path is assembled here by selecting a
+/// `SweptSourceDigitizer`, connecting it to `DataStreamHandler`, connecting processed/raw recorders,
+/// and enforcing the two-sided source-plus-recorder barrier before each external TTL tile rearms.
+// MainWindow, generated UI, toolbox panels, acquisition sources, processing/recording workers,
+// networking helpers, and Qt utility headers used by the orchestration implementation.
 #include "MainWindow.h"
 #include "ui_MainWindow.h"
 #include "PanelScanPattern.h"
@@ -41,6 +47,8 @@
 #include <QJsonDocument>
 #include <QFile>
 
+/// Constructs the GUI and all long-lived worker-thread pipeline objects.
+/// @param parent Optional Qt owner widget.
 MainWindow::MainWindow(QWidget *parent) :
     QMainWindow(parent),
     ui(new Ui::MainWindow),
@@ -58,6 +66,7 @@ MainWindow::MainWindow(QWidget *parent) :
     m_bExternalTtlCompletionRequested(false),
     m_bExternalTtlRearmPending(false)
 {
+    // Build the Designer widget tree and establish the initial visibility/layout of display controls.
     ui->setupUi(this);
     ui->statusBar->hide();
     ui->widget1DView->hide();
@@ -68,6 +77,7 @@ MainWindow::MainWindow(QWidget *parent) :
 //    ui->actionPhaseCorrection->setVisible(false);
     ui->actionCalibration->setVisible(false);
 
+    // Create each settings panel and insert it into the main toolbox in operator workflow order.
     m_panelDataSource = new PanelDataSource();
     ui->widgetToolBox->AddWidget("Source", m_panelDataSource);
     m_panelObjectives = new PanelObjectives();
@@ -82,6 +92,7 @@ MainWindow::MainWindow(QWidget *parent) :
     ui->widgetToolBox->AddWidget("Processing", m_panelProcessing);
     m_panelFocusDepth = new PanelFocusDepth;
     ui->widgetToolBox->AddWidget("Focus Depth", m_panelFocusDepth);
+    // Route every panel setting change into the shared scan-settings refresh path.
     connect(m_panelScanPattern, SIGNAL(SettingChanged(QString)), SLOT(OnSettingChanged(QString)));
     connect(m_panelAveraging, SIGNAL(SettingChanged(QString)), SLOT(OnSettingChanged(QString)));
     connect(m_panelRecording, SIGNAL(SettingChanged(QString)), SLOT(OnSettingChanged(QString)));
@@ -90,14 +101,16 @@ MainWindow::MainWindow(QWidget *parent) :
     connect(m_panelObjectives, SIGNAL(ObjectiveChanged(int)), SLOT(OnSettingChanged()));
     connect(m_panelDataSource, SIGNAL(SourceChanged(QString)), SLOT(OnDataSourceChanged(QString)));
 
+    // A manual toolbar Stop restarts automatic filename numbering on the next recording session.
     connect(ui->actionStop, SIGNAL(triggered()), SLOT(ResetFileNumberCount()));
 
+    // Store the application scan-mode enum on each menu action and enforce one checked mode.
     ui->actionMode1D->setData(Global::Mode1D);
     ui->actionMode2D->setData(Global::Mode2D);
     ui->actionMode3D->setData(Global::Mode3D);
     ui->actionCalibration->setData(Global::Calibration);
     ui->actionPhaseCorrection->setData(Global::PhaseCorrection);
-    QActionGroup* ag = new QActionGroup(this);
+    QActionGroup* ag = new QActionGroup(this); // Qt-owned exclusive scan-mode action group.
     ag->addAction(ui->actionMode1D);
     ag->addAction(ui->actionMode2D);
     ag->addAction(ui->actionMode3D);
@@ -106,10 +119,11 @@ MainWindow::MainWindow(QWidget *parent) :
     ag->setExclusive(true);
     connect(ag, SIGNAL(triggered(QAction*)), this, SLOT(OnScanMode(QAction*)));
 
+    // Store display-plane enums on their actions and enforce one selected orthogonal view.
     ui->actionPlaneXZ->setData(RenderView::VP_XZ);
     ui->actionPlaneXY->setData(RenderView::VP_XY);
     ui->actionPlaneYZ->setData(RenderView::VP_YZ);
-    ag = new QActionGroup(this);
+    ag = new QActionGroup(this); // Replace the local pointer with a Qt-owned view-plane group.
     ag->addAction(ui->actionPlaneXZ);
     ag->addAction(ui->actionPlaneXY);
     ag->addAction(ui->actionPlaneYZ);
@@ -121,16 +135,18 @@ MainWindow::MainWindow(QWidget *parent) :
     connect(ag, SIGNAL(triggered(QAction*)), this, SLOT(OnViewPlane(QAction*)));
 
     // timer served as idle loop to update action status
-    QTimer* timer = new QTimer( this );
+    QTimer* timer = new QTimer( this ); // MainWindow-owned 500-ms UI maintenance timer.
     connect( timer, SIGNAL( timeout() ), this, SLOT( OnIdle() ), Qt::QueuedConnection );
     timer->start( 500 );
 
+    // Create the frame-copy bridge on its own event-loop thread so source callbacks remain short.
     m_dataHandler = new DataStreamHandler;
     m_dataHandler->moveToThread(&m_threadDataHandler);
     m_threadDataHandler.start();
     connect(m_dataHandler, SIGNAL(DisplayDataReady(const float*,int,int)), ui->widgetView, SLOT(OnDataReady(const float*,int,int)),
             Qt::ConnectionType(Qt::UniqueConnection | Qt::QueuedConnection));
 
+    // Create the image-processing coordinator on a high-priority worker thread.
     m_dataProcessors = new DataProcessors;
     m_dataProcessors->moveToThread(&m_threadDataProcessors);
     m_threadDataProcessors.start();
@@ -140,8 +156,10 @@ MainWindow::MainWindow(QWidget *parent) :
     connect(m_dataProcessors, SIGNAL(ProcessedDataAvailable(const float*,int,int,qlonglong, bool)),
             m_dataHandler, SLOT(OnFrameProcessed(const float*,int,int,qlonglong, bool)));
 
+    // Queue the generic SizeY boundary back to the GUI; external TTL mode may deliberately ignore it.
     connect(m_dataHandler, SIGNAL(MaxFrameReached()), SLOT(OnDataSourceMaxFrameReached()), Qt::QueuedConnection);
 
+    // Route special processing results to stop logic, focus controls, and display widgets.
     connect(m_dataProcessors, SIGNAL(ReferenceReady()), SLOT(OnStop()));
     connect(m_dataProcessors, SIGNAL(FocusDataAvailable(float*,int)), SLOT(OnStop()));
     connect(m_dataProcessors, SIGNAL(DepthInfoAvailable(double,double)), SLOT(OnStop()));
@@ -152,6 +170,7 @@ MainWindow::MainWindow(QWidget *parent) :
     connect(m_dataProcessors, SIGNAL(PhaseDataAvailable(float*,int,int)), ui->widgetPhaseView,
             SLOT(SetPhaseData(float*,int,int)));
 
+    // Create the processed recorder and connect its Stopped signal to the TTL completion barrier.
     m_dataRecorder = new DataRecorder;
     m_dataRecorder->moveToThread(&m_threadDataRecorder);
     m_threadDataRecorder.start();
@@ -161,16 +180,19 @@ MainWindow::MainWindow(QWidget *parent) :
             SLOT(OnSurfaceFindingDataAvailable(const float*,int,int,int)), Qt::QueuedConnection);
     connect(m_dataRecorder, SIGNAL(MapsSaved(QStringList)), SLOT(On2DMapsSaved(QStringList)), Qt::QueuedConnection);
 
+    // Create an independent raw recorder whose completion forms the barrier's second recorder input.
     m_rawdataRecorder = new DataRecorder;
     m_rawdataRecorder->moveToThread(&m_threadRawDataRecorder);
     m_threadRawDataRecorder.start();
     connect(m_rawdataRecorder, SIGNAL(Stopped()), SLOT(OnRecorderStopped()), Qt::QueuedConnection);
     connect(m_rawdataRecorder, SIGNAL(RawDataSaved(QString)), SLOT(OnRawDataSaved(QString)), Qt::QueuedConnection);
 
+    // Create one reusable non-modal error dialog owned by the main window.
     m_dlgMessage = new QMessageBox(QMessageBox::Critical, "Error", "", QMessageBox::Ok, this, Qt::Tool|Qt::MSWindowsFixedSizeDialogHint);
     m_dlgMessage->setModal(false);
     m_dlgMessage->hide();
 
+    // Create a background saved-volume reader and connect slice requests/results to the display.
     m_volumeReader = new VolumeReader;
     m_volumeReader->moveToThread(&m_threadVolumeReader);
     m_threadVolumeReader.start();
@@ -179,11 +201,13 @@ MainWindow::MainWindow(QWidget *parent) :
     connect(ui->sliderSliceNumber, SIGNAL(valueChanged(int)), SLOT(OnSliceNumberChanged(int)));
     connect(ui->spinBoxSliceNumber, SIGNAL(valueChanged(int)), SLOT(OnSliceNumberChanged(int)));
 
+    // Create the derived-map window as a hidden child until the operator enables it.
     m_viewMaps = new WindowMapView(this);
     m_viewMaps->hide();
 
-    QSettings s;
-    QVariant v;
+    QSettings s; // Platform-backed store for geometry, server URLs, and other persistent state.
+    QVariant v; // Temporary setting value checked for validity before restoring geometry.
+    // Restore main/map window geometry when saved state is available.
     v = s.value("MainWindow/Geometry");
     if (v.isValid())
         restoreGeometry(v.toByteArray());
@@ -195,6 +219,7 @@ MainWindow::MainWindow(QWidget *parent) :
     if (v.isValid())
         m_viewMaps->restoreGeometry(v.toByteArray());
 
+    // Populate every panel from global settings, excluding transient second-angle state.
     Global::mSettingsScanPattern.remove("SecondAngle");
     m_panelScanPattern->SetSettings(Global::mSettingsScanPattern);
     m_panelAveraging->SetSettings(Global::mSettingsAveraging);
@@ -202,10 +227,11 @@ MainWindow::MainWindow(QWidget *parent) :
     m_panelRecording->SetSettings(Global::mSettingsRecording);
     m_panelFocusDepth->SetSettings(Global::mSettingsFocusDepth);
 
+    // Construct, thread, and connect the source selected by the restored combo-box value.
     OnDataSourceChanged(m_panelDataSource->GetCurrentSource());
 
     // OCT client
-    QString url = s.value("Application/OCTServer").toString();
+    QString url = s.value("Application/OCTServer").toString(); // Restored remote command endpoint.
     m_client = new OCTClient(url, this);
     connect(m_client, SIGNAL(ScanRequested(bool)), SLOT(OnScanRequestedFromClient(bool)), Qt::UniqueConnection);
     connect(m_client, SIGNAL(Connected(bool)), ui->actionConnectServer, SLOT(setDisabled(bool)));
@@ -215,7 +241,7 @@ MainWindow::MainWindow(QWidget *parent) :
     ui->actionDisconnectServer->setDisabled(true);
 
     // File Transfer Client
-    url = s.value("Application/FileServer").toString();
+    url = s.value("Application/FileServer").toString(); // Reuse local text for transfer endpoint.
     m_clientFileTransfer = new DataTransferClient(url);
     m_clientFileTransfer->moveToThread(&m_threadFileTransfer);
     m_threadFileTransfer.start();
@@ -226,49 +252,60 @@ MainWindow::MainWindow(QWidget *parent) :
     ui->actionDisconnectFileServer->setDisabled(true);
 }
 
+/// Stops acquisition, persists UI state, joins every worker thread, and releases owned objects.
 MainWindow::~MainWindow()
 {
+    // Disable the optional laser output before initiating general scan/recording shutdown.
     emit TurnOnSLDRequested(false);
     OnStop();
 
-    QSettings s;
+    QSettings s; // Persistent store matching the constructor's restoration keys.
+    // Save window geometry/state and the latest server endpoints.
     s.setValue("MainWindow/Geometry", this->saveGeometry());
     s.setValue("MainWindow/State", this->saveState());
     s.setValue("MapView/Geometry", m_viewMaps->saveGeometry());
     s.setValue("Application/OCTServer", m_client->GetUrl());
     s.setValue("Application/FileServer", m_clientFileTransfer->GetUrl());
 
+    // Stop the processing event loop first and wait before scheduling processor deletion.
     m_threadDataProcessors.quit();
     m_threadDataProcessors.wait();
     m_dataProcessors->deleteLater();
 
+    // Ask every remaining worker event loop to exit.
     m_threadDataRecorder.quit();
     m_threadRawDataRecorder.quit();
     m_threadDataHandler.quit();
     m_threadDataSource.quit();
     m_threadVolumeReader.quit();
     m_threadFileTransfer.quit();
+    // Join every worker so no queued callback can access MainWindow during destruction.
     m_threadDataRecorder.wait();
     m_threadRawDataRecorder.wait();
     m_threadDataHandler.wait();
     m_threadDataSource.wait();
     m_threadVolumeReader.wait();
     m_threadFileTransfer.wait();
+    // Schedule deletion of worker objects and all lazily created data sources.
     m_dataRecorder->deleteLater();
     m_rawdataRecorder->deleteLater();
     m_dataHandler->deleteLater();
-    QStringList names = m_mapDataSources.keys();
+    QStringList names = m_mapDataSources.keys(); // Stable key snapshot for source cleanup iteration.
     foreach (QString name, names)
         m_mapDataSources[name]->deleteLater();
     m_volumeReader->deleteLater();
     m_clientFileTransfer->deleteLater();
 
+    // Delete the generated UI wrapper after worker activity has ended.
     delete ui;
 }
 
+/// Selects or lazily constructs a source, moves it to the source thread, and connects the pipeline.
+/// @param name Human-readable combo-box source name.
 void MainWindow::OnDataSourceChanged(const QString &name)
 {
-    QString lowername = name.toLower();
+    QString lowername = name.toLower(); // Case-normalized cache/factory key.
+    // Construct each source type once, then retain it in the map for later reselection.
     if (!m_mapDataSources.contains(lowername))
     {
         if (lowername == "simulator")
@@ -281,6 +318,7 @@ void MainWindow::OnDataSourceChanged(const QString &name)
             m_mapDataSources[lowername] = new DataSourceSimulatorDual;
         else if (lowername == "dual camera monkey")
             m_mapDataSources[lowername] = new DualCameraMonkey;
+        // This is the live Alazar/NI-DAQ implementation reviewed by the current task.
         else if (lowername == "swept source digitizer")
             m_mapDataSources[lowername] = new SweptSourceDigitizer;
         else if (lowername == "dual camera")
@@ -291,6 +329,7 @@ void MainWindow::OnDataSourceChanged(const QString &name)
             connect(this, SIGNAL(TurnOnSLDRequested(bool)), m_mapDataSources[lowername], SLOT(TurnOnSLD(bool)), Qt::UniqueConnection);
         }
     }
+    // Disconnect the previously active source from MainWindow, handler, and source panel.
     if (m_dataSource)
     {
         disconnect(m_dataSource, 0, this, 0);
@@ -298,17 +337,20 @@ void MainWindow::OnDataSourceChanged(const QString &name)
         disconnect(m_panelDataSource, 0, m_dataSource, 0);
     }
 
-    m_dataSource = m_mapDataSources[lowername];
+    m_dataSource = m_mapDataSources[lowername]; // Non-owning pointer to selected cached source.
+    // Restart the single source worker thread before moving the selected QObject into it.
     m_threadDataSource.quit();
     m_threadDataSource.wait();
     m_dataSource->moveToThread(&m_threadDataSource);
     m_threadDataSource.start();
 
+    // Turn on the optional SLD only when selecting its corresponding source implementation.
     if (lowername == "telesto2")
     {
         emit TurnOnSLDRequested(true);
     }
 
+    // Connect source errors/lifecycle/data to the GUI and frame handler exactly once.
     connect(m_dataSource, SIGNAL(Error(QString)), SLOT(OnError(QString)), Qt::UniqueConnection);
     connect(m_dataSource, SIGNAL(Stopped()), SLOT(ResetScanningFlag()), Qt::UniqueConnection);
     connect(m_dataSource, SIGNAL(Stopped()), SLOT(OnDataSourceStopped()),
@@ -316,29 +358,34 @@ void MainWindow::OnDataSourceChanged(const QString &name)
     connect(m_dataSource, SIGNAL(DataAvailable(const qint16*,int,int,qlonglong)),
             m_dataHandler, SLOT(OnSourceDataAvailable(const qint16*,int,int,qlonglong)),
             Qt::UniqueConnection);
+    // Forward channel, trigger, and combined-output checkbox changes to the worker-affine source.
     connect(m_panelDataSource, SIGNAL(Source0Activated(bool)), m_dataSource, SLOT(SetSource0(bool)), Qt::UniqueConnection);
     connect(m_panelDataSource, SIGNAL(Source1Activated(bool)), m_dataSource, SLOT(SetSource1(bool)), Qt::UniqueConnection);
     connect(m_panelDataSource, SIGNAL(ExternalTriggerChanged(bool)), m_dataSource, SLOT(SetExternalTrigger(bool)), Qt::UniqueConnection);
     connect(m_panelDataSource, SIGNAL(OutputCombinedChanged(bool)), m_dataSource, SLOT(SetOutputCombinedOnly(bool)), Qt::UniqueConnection);
 
+    // Refresh visible panel state and merge source-specific axial/flyback values into scan settings.
     m_panelDataSource->UpdateCameraSettings(m_dataSource);
     Global::mSettingsScanPattern = m_panelScanPattern->GetSettings();
-    QVariantMap z_info = m_dataSource->GetZInfo();
+    QVariantMap z_info = m_dataSource->GetZInfo(); // Source-reported Z samples and millimetre FOV.
     Global::mSettingsScanPattern["SizeZ"] = z_info["Size"].toInt();
     Global::mSettingsScanPattern["FovZ"] = z_info["Fov"].toDouble();
     Global::mSettingsScanPattern["PixelSizeZ"] = z_info["Fov"].toDouble()*1000 / z_info["Size"].toInt();
     Global::mSettingsScanPattern["ScanY"] = m_dataSource->IsScanY();
-    QVariantMap map = Global::mSettingsScanPattern;
+    QVariantMap map = Global::mSettingsScanPattern; // Mutable copy returned to the panel/global store.
     map["ALineExtra"] = m_dataSource->GetALineExtra();
     map["BLineExtra"] = m_dataSource->GetBLineExtra();
     m_panelScanPattern->SetSettings(map);
     Global::mSettingsScanPattern = map;
 }
 
+/// Opens the general settings dialog and applies accepted values to global/UI state.
 void MainWindow::OnSettings()
 {
-    DialogSettings dlg(this);
+    DialogSettings dlg(this); // Stack-owned modal dialog parented to MainWindow.
+    // Populate the dialog from current global settings before showing it.
     dlg.SetSettings(Global::mSettingsGeneral);
+    // Commit edits only when the user accepts rather than cancels the dialog.
     if (dlg.exec() == QDialog::Accepted)
     {
         Global::mSettingsGeneral = dlg.GetSettings();
@@ -346,18 +393,23 @@ void MainWindow::OnSettings()
     }
 }
 
+/// Forwards mouse movement to QMainWindow after optional local diagnostics.
+/// @param e Qt-owned mouse-move event valid for this callback only.
 void MainWindow::mouseMoveEvent(QMouseEvent *e)
 {
     //    qDebug() << e->pos();
     QMainWindow::mouseMoveEvent(e);
 }
 
+/// Refreshes mode checks, view visibility, and action enable state every 500 milliseconds.
 void MainWindow::OnIdle()
 {
+    // Skip maintenance while the main window is hidden.
     if (!isVisible())
         return;
 
-    int nScanMode = Global::ptr()->GetScanMode();
+    int nScanMode = Global::ptr()->GetScanMode(); // Current global mode reflected into the GUI.
+    // Check exactly the action corresponding to the current scan mode.
     switch (nScanMode)
     {
     case Global::Mode1D:
@@ -379,12 +431,14 @@ void MainWindow::OnIdle()
         break;
     }
 
+    // Adapt auxiliary view controls to 2D/3D mode and synchronize map visibility state.
     ui->checkBoxShow1DView->setVisible(nScanMode == Global::Mode2D);
     ui->checkBoxShowMIPView->setVisible(nScanMode == Global::Mode3D);
     if (nScanMode != Global::Mode3D)
         m_viewMaps->hide();
     ui->checkBoxShowMIPView->setChecked(m_viewMaps->isVisible());
 
+    // Disable scan controls when no source or no enabled source channel can produce data.
     if (!m_dataSource || (!m_dataSource->IsSourceOn(0) && !m_dataSource->IsSourceOn(1)))
     {
         ui->toolbar->setEnabled(false);
@@ -398,6 +452,7 @@ void MainWindow::OnIdle()
     }
 
 //    m_bRecording = m_dataRecorder->IsRecording() || m_rawdataRecorder->IsRecording();
+    // While scanning, lock configuration/start controls and leave only Stop enabled.
     ui->actionScan->setEnabled(!m_bScanning);
     ui->actionRecord->setEnabled(!m_bScanning);
     ui->actionStop->setEnabled(m_bScanning);
@@ -423,8 +478,11 @@ void MainWindow::OnIdle()
         ui->mainToolBar->show();
 }
 
+/// Asks for confirmation before closing during scanning or active file transfer.
+/// @param e Qt close event that may be ignored to keep the application running.
 void MainWindow::closeEvent(QCloseEvent *e)
 {
+    // Scanning has priority because closing will abort hardware acquisition.
     if (m_bScanning)
     {
         if (QMessageBox::question(this, "Quit", "Are you sure you want to stop the scan and quit?",
@@ -434,6 +492,7 @@ void MainWindow::closeEvent(QCloseEvent *e)
             return;
         }
     }
+    // Otherwise warn when closing would interrupt an active data transfer.
     else if (m_clientFileTransfer->IsConnected() && m_clientFileTransfer->IsTransfering())
     {
         if (QMessageBox::question(this, "Quit", "Acquired data files are still being transfered. Are you sure you want to abort and quit?",
@@ -445,9 +504,12 @@ void MainWindow::closeEvent(QCloseEvent *e)
     }
 }
 
+/// Applies a selected scan mode and reconnects the appropriate live display stream.
+/// @param act Triggered menu action carrying a `Global` mode in its QVariant data.
 void MainWindow::OnScanMode(QAction *act)
 {
-    int mode = act->data().toInt();
+    int mode = act->data().toInt(); // Scan-mode enum stored during construction.
+    // Publish mode globally and update which view/control widgets are relevant.
     Global::ptr()->SetScanMode(mode);
     ui->widget1DView->setVisible(mode == Global::Mode1D || (mode == Global::Mode2D && m_bShow1DView));
     ui->widgetView->setVisible(mode != Global::Mode1D);
@@ -455,6 +517,7 @@ void MainWindow::OnScanMode(QAction *act)
     ui->frame3DViewControls->setVisible(mode == Global::Mode3D);
     ui->frameBottomBar->setVisible(mode != Global::Mode1D);
 
+    // Remove both display routes before adding exactly the one needed by this mode.
     disconnect(m_dataHandler, SIGNAL(OneDDataReady(const qint16*,const float*,int,int)),
             ui->widget1DView, SLOT(SetData(const qint16*,const float*,int,int)));
     disconnect(m_dataHandler, SIGNAL(DisplayDataReady(const float*,int,int)), ui->widgetView, SLOT(OnDataReady(const float*,int,int)));
@@ -466,14 +529,19 @@ void MainWindow::OnScanMode(QAction *act)
                 Qt::ConnectionType(Qt::UniqueConnection | Qt::QueuedConnection));
 }
 
+/// Changes the displayed orthogonal plane and updates its valid slice range.
+/// @param act Triggered action containing a `RenderView` plane identifier.
 void MainWindow::OnViewPlane(QAction *act)
 {
     ui->widgetView->SetViewPlane(act->data().toInt());
     Update3DControls();
 }
 
+/// Queues a completed raw file for transfer when automatic/connected transfer is active.
+/// @param filename Saved raw file path.
 void MainWindow::OnRawDataSaved(const QString &filename)
 {
+    // Transfer only an existing file and only when policy or current connection requests it.
     if ( (m_bAutoTransferData || m_clientFileTransfer->IsConnected()) && QFile::exists(filename))
     {
         m_clientFileTransfer->SendFiles(QStringList(filename));
@@ -484,8 +552,11 @@ void MainWindow::OnRawDataSaved(const QString &filename)
     }
 }
 
+/// Opens a completed processed volume for viewing and optionally queues it for transfer.
+/// @param filename Saved processed NIfTI path.
 void MainWindow::On3DDataSaved(const QString &filename)
 {
+    // Load volume metadata before enabling 3D slice controls.
     if (m_volumeReader->Open(qPrintable(filename)))
     {
         Update3DControls();
@@ -501,13 +572,17 @@ void MainWindow::On3DDataSaved(const QString &filename)
 //    if (m_b3DFocusing)
 //        emit Request3DFocusFinding(filename);
 
-    m_b3DFocusing = false;
+    m_b3DFocusing = false; // End any focus workflow associated with this saved volume.
 }
 
+/// Loads AIP/MIP maps for display and optionally transfers every derived file.
+/// @param filenames_in Paths emitted by the completed MapProcessor.
 void MainWindow::On2DMapsSaved(const QStringList &filenames_in)
 {
-    QStringList filenames = filenames_in;
-    QString fn, fn2;
+    QStringList filenames = filenames_in; // Mutable copy retained for legacy filtering logic.
+    QString fn; // Average-intensity-projection path selected for primary map loading.
+    QString fn2; // Maximum-intensity-projection companion path.
+    // Identify map roles from filename suffixes.
     foreach (QString strg, filenames)
     {
         if (strg.contains("_aip"))
@@ -515,8 +590,10 @@ void MainWindow::On2DMapsSaved(const QStringList &filenames_in)
         else if (strg.contains("_mip"))
             fn2 = strg;
     }
+    // Load maps only when the required AIP path was found and exists.
     if (!fn.isEmpty() && QFile::exists(fn))
         m_viewMaps->LoadMaps(fn, fn2);
+    // Queue every derived output and connect when automatic transfer requires it.
     if (m_bAutoTransferData || m_clientFileTransfer->IsConnected())
     {
 //        QStringList large_files;
@@ -542,20 +619,27 @@ void MainWindow::On2DMapsSaved(const QStringList &filenames_in)
     }
 }
 
+/// Reads saved-volume geometry and configures the slice selector for the active view plane.
 void MainWindow::Update3DControls()
 {
-    int dim[3], nBytesPerPixel;
-    double vs[3];
+    int dim[3]; // Voxel counts along the saved volume's three axes.
+    int nBytesPerPixel; // Saved voxel storage width returned for completeness.
+    double vs[3]; // Physical voxel spacing along the three axes.
+    // Query dimensions/spacing before calculating valid slice indices.
     m_volumeReader->GetVolumeInfo(dim, vs, &nBytesPerPixel);
-    int nPlane = ui->widgetView->GetViewPlane();
+    int nPlane = ui->widgetView->GetViewPlane(); // Axis perpendicular to the selected view.
     ui->sliderSliceNumber->setRange(0, dim[nPlane]-1);
     ui->spinBoxSliceNumber->setRange(0, dim[nPlane]-1);
     OnSliceNumberChanged(dim[nPlane]/2);
 }
 
+/// Requests a saved-volume slice and keeps slider/spinbox values synchronized.
+/// @param nSlice Zero-based slice index along the active view plane.
 void MainWindow::OnSliceNumberChanged(int nSlice)
 {
+    // Ask the background reader for this plane/index pair.
     emit SliceRequested(ui->widgetView->GetViewPlane(), nSlice);
+    // Update whichever control did not originate the change without recursive signals.
     if (sender() != ui->sliderSliceNumber)
     {
         ui->sliderSliceNumber->blockSignals(true);
@@ -570,20 +654,28 @@ void MainWindow::OnSliceNumberChanged(int nSlice)
     }
 }
 
+/// Starts a normal preview scan using the current settings.
+/// @param autoRecordToCache True when 3D preview should also write the temporary processed cache.
 void MainWindow::OnScan(bool autoRecordToCache)
 {
+    // Remote sessions may overwrite their managed output; local sessions retain overwrite checks.
     m_dataSource->SetIgnoreOverwrite(!m_client->IsConnected());
+    // Use the standard scanning processor mode and the requested cache behavior.
     DoScan(DataProcessor::PM_Scan, autoRecordToCache);
 }
 
+/// Applies the primary/secondary angle choice and substitutes second-angle X geometry when needed.
+/// @param map Mutable scan settings snapshot.
 void MainWindow::UpdateSecondAngleInfo(QVariantMap& map)
 {
-    bool b2ndAngle = map["SecondAngle"].toBool();
+    bool b2ndAngle = map["SecondAngle"].toBool(); // Panel-selected angle before client override.
+    // Network requests carry their desired angle through transient MainWindow properties.
     if (property("request_from_client").toBool())
     {
         b2ndAngle = property("2nd_angle").toBool();
     }
-    map["SecondAngle"] = b2ndAngle;
+    map["SecondAngle"] = b2ndAngle; // Publish the final angle choice to every downstream worker.
+    // Replace primary X size/FOV/pixel spacing with the separately configured second-angle values.
     if (b2ndAngle)
     {
         map["SizeX"] = map["SizeX2"];
@@ -592,42 +684,54 @@ void MainWindow::UpdateSecondAngleInfo(QVariantMap& map)
     }
 }
 
+/// Builds a common settings snapshot, configures pipeline workers, and starts the selected source.
+/// @param nProcessMode `DataProcessor` mode for scan, focus, reference, or depth measurement.
+/// @param autoRecordToCache True to open the temporary processed 3D cache recorder.
 void MainWindow::DoScan(int nProcessMode, bool autoRecordToCache)
 {
-    m_bScanRequestedFromClient = false;
-    m_bMaxFrameReached = false;
+    m_bScanRequestedFromClient = false; // Clear stale network repeat state for a local/common scan.
+    m_bMaxFrameReached = false; // Permit this scan's first generic frame-boundary notification.
+    // Guarantee at least one active hardware source because acquisition cannot produce zero channels.
     if (!m_dataSource->IsSourceOn(0) && !m_dataSource->IsSourceOn(1))
     {
         m_dataSource->SetSource0(true);
         m_panelDataSource->UpdateCameraSettings(m_dataSource);
     }
-    QVariantMap map = Global::mSettingsScanPattern;
+
+    // A large map of lots of things
+    QVariantMap map = Global::mSettingsScanPattern; // Base geometry/FOV/offset settings snapshot.
+    // Merge processing and focus settings; later maps overwrite duplicate keys.
     map.unite(Global::mSettingsProcessing);
     map.unite(Global::mSettingsFocusDepth);
-    map["FullSpeed"] = (ui->checkBoxNoPreview->isChecked());
+    map["FullSpeed"] = (ui->checkBoxNoPreview->isChecked()); // Skip preview processing when checked.
 
     UpdateSecondAngleInfo(map);
 
+    // A cache-backed 3D scan uses recorder semantics even when Record was not pressed explicitly.
     if (autoRecordToCache && Global::ptr()->GetScanMode() == Global::Mode3D)
         m_bRecording = true;
 
-    map["Recording"] = m_bRecording;
-    map["ProcessMode"] = nProcessMode;
-    map["OutputFocus"] = m_b3DFocusing;
+    map["Recording"] = m_bRecording; // Lets DataSource derive finite frame targets.
+    map["ProcessMode"] = nProcessMode; // Selects the processing algorithm.
+    map["OutputFocus"] = m_b3DFocusing; // Enables focus data for the focus workflow.
+    // Abort before changing UI/handler state when source-specific scan validation fails.
     if (!UpdateScanInfo(map))
         return;
+    // Reset visible 1D data, default plane, and handler rings for the new scan.
     ui->widget1DView->Reset();
     ui->actionPlaneXZ->setChecked(true);
     m_dataHandler->Start();
 
+    // Configure a temporary processed recorder only for cache-enabled 3D acquisition.
     if (autoRecordToCache && m_bRecording)
     {
+        // Rebuild a recorder map from scan settings plus averaging and general output settings.
         map = Global::mSettingsScanPattern;
         map["OutputFocus"] = m_b3DFocusing;
-        QStringList keys = Global::mSettingsAveraging.keys();
+        QStringList keys = Global::mSettingsAveraging.keys(); // Keys copied into recorder snapshot.
         foreach (QString key, keys)
             map[key] = Global::mSettingsAveraging[key];
-        keys = Global::mSettingsGeneral.keys();
+        keys = Global::mSettingsGeneral.keys(); // Reuse list for filename/output settings.
         foreach (QString key, keys)
             map[key] = Global::mSettingsGeneral[key];
         map["SaveMultiLayerMaps"] = false;
@@ -642,6 +746,7 @@ void MainWindow::DoScan(int nProcessMode, bool autoRecordToCache)
 
         UpdateSecondAngleInfo(map);
 
+        // Configure/start processed recording from the next source frame, then connect frame delivery.
         m_dataRecorder->SetDataInfo(map);
         m_dataRecorder->SetStartFrame(m_dataHandler->GetCurrentSourceFrame()+1);
         m_dataRecorder->Start();
@@ -649,39 +754,70 @@ void MainWindow::DoScan(int nProcessMode, bool autoRecordToCache)
                 m_dataRecorder, SLOT(OnProcessedDataAvailable(const float*,int,int,qlonglong,bool)),
                 Qt::ConnectionType(Qt::UniqueConnection|Qt::QueuedConnection));
     }
+    // Queue source startup/run using the authoritative scan mode.
     m_dataSource->Scan(Global::ptr()->GetScanMode());
-    m_bScanning = true;
+    m_bScanning = true; // Prevent duplicate scan startup until source Stopped resets this flag.
 }
 
+/// Opens selected processed/raw files and starts or joins one acquisition session.
+/// @param bManualStart True for user/client Record; false when TTL/volume logic rearms automatically.
 void MainWindow::OnRecord(bool bManualStart)
 {
     qDebug() << "***** start requested. " << m_timerElapsed.elapsed() << "ms since last stop";
 
-    m_bScanRequestedFromClient = false;
-    m_bMaxFrameReached = false;
+    // Revalidate persisted settings because QSettings can be edited outside the Settings dialog.
+    if (bManualStart)
+    {
+        const QString namingError = RecordingFileNamer::Validate(
+            Global::mSettingsGeneral["FileNameTemplate"].toString(),
+            Global::mSettingsGeneral["TilesInTiling1"].toInt(),
+            Global::mSettingsGeneral["TilesInTiling2"].toInt(),
+            Global::mSettingsGeneral["AcquisitionLabels"].toString());
+        if (!namingError.isEmpty())
+        {
+            QMessageBox::warning(this, "Invalid File Name Template", namingError);
+            return;
+        }
+    }
+
+    m_bScanRequestedFromClient = false; // Clear stale network repeat marker.
+    m_bMaxFrameReached = false; // Permit this recording's generic boundary notification.
+    // Tell the source that DMA/resources may need to survive until recorder completion.
     m_dataSource->SetRecording(true);
     ui->widgetView->setProperty("IsRecording", true);
+    // Diagnose duplicate Record requests; existing behavior continues building another file session.
     if (m_bRecording)
     {
         qDebug() << "Still recording. Should not call record again.";
     }
-    static QString last_prefix = "";
-    static qlonglong last_save = 0;
-    qlonglong nNum = m_nFileNumberCount;
-    int nDataFormat = Global::mSettingsGeneral["StorageFormat"].toInt();
+    static QString last_prefix = ""; // Previous dataset folder used by automatic numbering.
+    static qlonglong last_save = 0; // Millisecond timestamp of prior file startup; diagnostic legacy state.
+    qlonglong nNum = m_nFileNumberCount; // Candidate numeric suffix for this tile's files.
+    int nDataFormat = Global::mSettingsGeneral["StorageFormat"].toInt(); // 0 processed, 1 raw, 2 both.
 
+    // Processed output requires preview processing; refuse incompatible no-preview formats.
     if (ui->checkBoxNoPreview->isChecked() && (nDataFormat == 0 || nDataFormat == 2))
     {
         QMessageBox::warning(this, "Record", "To save processed images, you must uncheck \"Do not show processed images\".");
         return;
     }
 
+    // A manual press defines whether this new session uses repeated external TTL tile orchestration.
     if (bManualStart)
     {
         m_bExternalTtlSessionActive = IsExternalTtlRecording();
+        // Snapshot naming settings and begin this manual Record session at chunk 0001.
+        m_recordingFileNamer.Configure(
+            Global::mSettingsGeneral["FileNameTemplate"].toString(),
+            Global::mSettingsGeneral["TilesInTiling1"].toInt(),
+            Global::mSettingsGeneral["TilesInTiling2"].toInt(),
+            Global::mSettingsGeneral["AcquisitionLabels"].toString());
+        m_recordingFileNamer.StartSession();
+        // Ensure the source's internal trigger gate is open for the first tile.
         if (m_bExternalTtlSessionActive)
             m_dataSource->SetExternalTriggerEnabled(true);
     }
+    // Reset the two-sided source/recorder barrier before every external tile.
     if (m_bExternalTtlSessionActive)
     {
         m_bExternalTtlSourceStopped = false;
@@ -690,37 +826,43 @@ void MainWindow::OnRecord(bool bManualStart)
     }
 
 //    qDebug() << m_dataHandler->GetCurrentSourceFrame();
-    QVariantMap map = Global::mSettingsScanPattern;
-    QStringList keys = Global::mSettingsGeneral.keys();
+    QVariantMap map = Global::mSettingsScanPattern; // Mutable recorder/source settings snapshot.
+    QStringList keys = Global::mSettingsGeneral.keys(); // General keys copied into the snapshot.
     foreach (QString key, keys)
         map[key] = Global::mSettingsGeneral[key];
+    // Add an explicit generic frame target only when its GUI checkbox is checked.
     if (Global::mSettingsRecording["StopRecordingByFrame"].toBool())
         map["FrameTarget"] = Global::mSettingsRecording["NumberOfFrames"].toInt();
-    int nScanMode = Global::ptr()->GetScanMode();
+    int nScanMode = Global::ptr()->GetScanMode(); // Authoritative mode for geometry/file behavior.
+    // A 1D recording contains exactly one lateral sample for either angle.
     if (nScanMode == Global::Mode1D){
         map["SizeX"] = 1;
         map["SizeX2"] = 1;
     }
-    QString prefix = Global::mSettingsGeneral["DatasetFolder"].toString() + "/";
+    QString prefix = Global::mSettingsGeneral["DatasetFolder"].toString() + "/"; // Output directory.
+    // Normalize to Windows separators for legacy writer/file enumeration calls.
     prefix.replace("/", "\\");
 
+    // Changing dataset folders restarts suffix discovery instead of carrying another folder's number.
     if (prefix != last_prefix)
     {
         nNum = -1;
         last_prefix = prefix;
     }
+    // Discover the newest existing `.nii`/`.raw` suffix when numbering has not been initialized.
     if (nNum <0)
     {
-        nNum = 0;
-        QStringList filters;
+        nNum = 0; // Default suffix base when the folder contains no recognized files.
+        QStringList filters; // File extensions considered while finding the latest suffix.
         filters << "*.nii" << "*.raw";
-        QFileInfoList list = QDir(Global::mSettingsGeneral["DatasetFolder"].toString()).entryInfoList(filters, QDir::Files, QDir::Time);
+        QFileInfoList list = QDir(Global::mSettingsGeneral["DatasetFolder"].toString()).entryInfoList(filters, QDir::Files, QDir::Time); // Newest-first candidate files.
+        // Parse the most recent filename's underscore-separated numeric component.
         if (list.size() > 0)
         {
             qDebug() << list[0].fileName();
-            bool ok;
-            QStringList strg_list = list[0].baseName().split("_", Qt::SkipEmptyParts);
-            int n;
+            bool ok; // Receives whether each candidate substring converted to an integer.
+            QStringList strg_list = list[0].baseName().split("_", Qt::SkipEmptyParts); // Name tokens.
+            int n; // Candidate parsed numeric suffix.
             if (strg_list.size() > 1)
             {
                 n = strg_list[1].toInt(&ok);
@@ -735,9 +877,9 @@ void MainWindow::OnRecord(bool bManualStart)
             }
         }
     }
-    nNum++;
-    m_nFileNumberCount = nNum;
-    last_save = QDateTime::currentMSecsSinceEpoch();
+    nNum++; // Reserve the next suffix after the highest discovered/previous number.
+    m_nFileNumberCount = nNum; // Persist suffix for the next automatically rearmed tile.
+    last_save = QDateTime::currentMSecsSinceEpoch(); // Retain this session's start timestamp.
 
     map["DualSource"] = m_dataSource->IsDualSourceOn();
     map["OutputCombinedOnly"] = m_dataSource->GetOutputCombinedOnly();
@@ -746,6 +888,7 @@ void MainWindow::OnRecord(bool bManualStart)
     map["SaveComplexData"] = Global::mSettingsGeneral["SaveComplexData"];
     map["Save2DMapOnly"] = Global::mSettingsGeneral["Save2DMapOnly"];
 
+    // External TTL mode treats each request as one volume and supports finite or unlimited sessions.
     if (m_bExternalTtlSessionActive)
     {
         // A negative value represents an unlimited TTL-driven session. The
@@ -758,21 +901,25 @@ void MainWindow::OnRecord(bool bManualStart)
                 : -1;
         }
     }
+    // Non-TTL 3D auto-record preserves the existing finite multi-volume behavior.
     else if (nScanMode == Global::Mode3D && Global::mSettingsRecording["StopRecordingByVolume"].toBool())
     {
         if (bManualStart)
             m_nVolumesToSave = Global::mSettingsRecording["NumberOfVolumes"].toInt();
     }
     else
+        // Zero disables automatic volume repetition outside an active unlimited TTL session.
         m_nVolumesToSave = 0;
 
+    // Y-oriented 2D acquisition stores its line count in the recorder's X dimension.
     if (nScanMode == Global::Mode2D && map["ScanY"].toBool())
     {
         map["SizeX"] = map["SizeY"];
         map["SizeX2"] = map["SizeY"];
     }
 
-    int nBScanRepeats = (Global::Mode3D ? Global::mSettingsAveraging["BScanAveraging"].toInt():1);
+    int nBScanRepeats = (Global::Mode3D ? Global::mSettingsAveraging["BScanAveraging"].toInt():1); // Repeat count used by output layout.
+    // Repeated B-scans do not support the complex-output layout in this implementation.
     if (nBScanRepeats > 1)
         map["SaveComplexData"] = false;
     keys = Global::mSettingsAveraging.keys();
@@ -781,22 +928,39 @@ void MainWindow::OnRecord(bool bManualStart)
 
     UpdateSecondAngleInfo(map);
 
-    QString fn_extra;
+    QString fn_extra; // Optional network-supplied filename prefix such as mosaic tile metadata.
     if (m_client->IsConnected())
         fn_extra = m_client->property("filename_string").toString();
 
-    bool bKeepNum = true;
+    bool bKeepNum = true; // False for mosaic naming, which omits the local numeric suffix.
+    // Normalize mosaic metadata to its first four underscore-separated fields.
     if (fn_extra.contains("mosaic_"))
     {
-        QStringList strs = fn_extra.split("_", Qt::SkipEmptyParts);
+        QStringList strs = fn_extra.split("_", Qt::SkipEmptyParts); // Mosaic name components.
         if (strs.size() >= 4)
             fn_extra = strs.mid(0,4).join("_");
         bKeepNum = false;
     }
+
+    RecordingFileNames customNames; // Processed/raw names reserved together for this physical tile.
+    const bool useCustomNames = m_recordingFileNamer.IsEnabled();
+    if (useCustomNames)
+    {
+        // Increment the custom counter once even when the selected storage format writes two files.
+        customNames = m_recordingFileNamer.NextFileNames(
+            nDataFormat,
+            map["Save12BitRaw"].toBool(),
+            fn_extra);
+        qDebug() << "Custom recording name: acquisition" << customNames.acquisitionNumber
+                 << customNames.acquisitionLabel << "chunk" << customNames.chunkNumber;
+    }
+    // Configure/start the processed recorder for processed-only or combined storage.
     if (nDataFormat == 0 || nDataFormat == 2)
     {
         map["RawData"] = false;
-        if (bKeepNum)
+        if (useCustomNames)
+            map["Filename"] = prefix + customNames.processedFileName;
+        else if (bKeepNum)
             map["Filename"] = QString("%1%2processed_%3.nii").arg(prefix).arg(fn_extra.isEmpty()?"":(fn_extra)+"_").arg(nNum, 4, 10, QChar('0'));
         else
             map["Filename"] = QString("%1%2processed.nii").arg(prefix).arg(fn_extra.isEmpty()?"":(fn_extra)+"_");
@@ -809,11 +973,15 @@ void MainWindow::OnRecord(bool bManualStart)
                 m_dataRecorder, SLOT(OnProcessedDataAvailable(const float*,int,int,qlonglong,bool)),
                 Qt::ConnectionType(Qt::UniqueConnection|Qt::QueuedConnection));
     }
+    // Configure/start the raw recorder for raw-only or combined storage.
     if (nDataFormat == 1 || nDataFormat == 2)
     {
         map["RawData"] = true;
-        map["Filename"] = QString("%1%2spectral_%3.%4").arg(prefix).arg(fn_extra.isEmpty()?"":(fn_extra)+"_")
-                              .arg(nNum, 4, 10, QChar('0')).arg(map["Save12BitRaw"].toBool()?"raw":"nii");
+        if (useCustomNames)
+            map["Filename"] = prefix + customNames.spectralFileName;
+        else
+            map["Filename"] = QString("%1%2spectral_%3.%4").arg(prefix).arg(fn_extra.isEmpty()?"":(fn_extra)+"_")
+                                  .arg(nNum, 4, 10, QChar('0')).arg(map["Save12BitRaw"].toBool()?"raw":"nii");
         qDebug() << map["Filename"].toString();
         m_rawdataRecorder->SetDataInfo(map);
         m_rawdataRecorder->SetStartFrame(m_dataHandler->GetCurrentSourceFrame()+1);
@@ -824,12 +992,17 @@ void MainWindow::OnRecord(bool bManualStart)
                 m_rawdataRecorder, SLOT(OnSourceDataAvailable(const qint16*,int,int,qlonglong)),
                 Qt::ConnectionType(Qt::UniqueConnection|Qt::QueuedConnection));
 
+        // Save sidecar acquisition metadata once at the start of a manual packed-raw session.
         if (map["Save12BitRaw"].toBool() && bManualStart)
         {
-            QFile file(prefix+"raw_info.json");
+            // Give a custom session sidecar the same identifying stem as its first spectral tile.
+            const QString rawInfoName = useCustomNames
+                ? QFileInfo(customNames.spectralFileName).completeBaseName() + "_info.json"
+                : "raw_info.json";
+            QFile file(prefix + rawInfoName); // Sidecar file in the selected dataset folder.
             if (file.open(QIODevice::WriteOnly | QIODevice::Text))
             {
-                QVariantMap info = map;
+                QVariantMap info = map; // Copy so transient filename can be removed before JSON.
                 info.remove("Filename");
                 info["StartTime"] = QDateTime::currentDateTime();
                 file.write(QJsonDocument::fromVariant(info).toJson());
@@ -840,10 +1013,13 @@ void MainWindow::OnRecord(bool bManualStart)
         }
     }
 //    qDebug() << "**************start " << QDateTime::currentDateTime();
-    m_bRecording = true;
+    m_bRecording = true; // Recorders are configured and should participate in stop/completion logic.
+    // If no preview scan exists, start acquisition now; external mode will wait for request LOW.
+    // Clear the display's recording property after source completion.
     if (!m_bScanning)
         OnScan(false);
 
+    // A new manual session clears stale transfer jobs and snapshots automatic-transfer availability.
     if (bManualStart)
     {
         m_clientFileTransfer->ClearQueue();
@@ -851,36 +1027,48 @@ void MainWindow::OnRecord(bool bManualStart)
     }
 }
 
+/// Stops source and recorders, cancelling automatic TTL rearm for a manual request.
+/// @param bManual True for operator/client Stop; false for internal end-of-tile coordination.
 void MainWindow::OnStop(bool bManual)
 {
     qDebug() << "******stop requested " << QDateTime::currentDateTime();
-    m_timerElapsed.start();
+    m_timerElapsed.start(); // Start timing the interval until any subsequent Record request.
+    // Manual Stop invalidates every external session/barrier flag before worker shutdown begins.
     if (bManual)
     {
         m_bExternalTtlSessionActive = false;
         m_bExternalTtlSourceStopped = false;
         m_bExternalTtlCompletionRequested = false;
         m_bExternalTtlRearmPending = false;
+        // Tell the concrete source to interrupt request/reset polling and mark completion invalid.
         if (SweptSourceDigitizer* source =
                 qobject_cast<SweptSourceDigitizer*>(m_dataSource))
         {
             source->CancelExternalVolume();
         }
     }
+    // Stop acquisition first, then disconnect and stop both recorder paths.
     StopDataSource(bManual);
     StopRecorder(bManual);
 }
 
+/// Requests cooperative source termination.
+/// @param bManual True when recorder ownership of source data should be released immediately.
 void MainWindow::StopDataSource(bool bManual)
 {
+    // Manual stop means there will be no recorder-completion cleanup callback for this session.
     if (bManual)
         m_dataSource->SetRecording(false);
 
+    // Set the source's cooperative stop flag; its worker loop performs physical shutdown.
     m_dataSource->Stop();
 }
 
+/// Disconnects frame delivery, closes both recorders, and resets manual-session state.
+/// @param bManual True when the user/client explicitly ended the whole recording session.
 void MainWindow::StopRecorder(bool bManual)
 {
+    // Manual stop resets finite-repeat accounting, numbering, and focus-output state.
     if (bManual)
     {
         m_nVolumesToSave = 0;
@@ -889,26 +1077,31 @@ void MainWindow::StopRecorder(bool bManual)
         m_dataRecorder->SetOutputFocus(false);
     }
 
+    // Stop new processed/raw frame deliveries before closing their destination writers.
     disconnect(m_dataHandler, SIGNAL(ProcessedDataReady(const float*,int,int,qlonglong,bool)),
                m_dataRecorder, SLOT(OnProcessedDataAvailable(const float*,int,int,qlonglong,bool)));
     disconnect(m_dataHandler, SIGNAL(SourceDataBufferReady(const qint16*,int,int,qlonglong)),
                m_rawdataRecorder, SLOT(OnSourceDataAvailable(const qint16*,int,int,qlonglong)));
-    m_dataHandler->Stop();
+    m_dataHandler->Stop(); // Reject queued incoming raw and processed frames.
+    // Finalize both writers; each recorder independently updates its `IsRecording()` state.
     m_dataRecorder->Stop();
     m_rawdataRecorder->Stop();
-    m_bRecording = false;
+    m_bRecording = false; // MainWindow no longer considers recorder orchestration active.
     qDebug() << "Recorder stopped";
 }
 
+/// Ensures a source channel is active, configures reference processing, and starts acquisition.
 void MainWindow::OnReference()
 {
+    // Guarantee reference capture has at least one enabled hardware input.
     if (!m_dataSource->IsSourceOn(0) && !m_dataSource->IsSourceOn(1))
     {
         m_dataSource->SetSource0(true);
         m_panelDataSource->UpdateCameraSettings(m_dataSource);
     }
-    QVariantMap map = Global::mSettingsScanPattern;
+    QVariantMap map = Global::mSettingsScanPattern; // Geometry snapshot extended for reference mode.
     map["ProcessMode"] = DataProcessor::PM_Reference;
+    // Start handler/source only when source-specific settings are accepted.
     if (UpdateScanInfo(map))
     {
         m_dataHandler->Start();
@@ -917,8 +1110,11 @@ void MainWindow::OnReference()
     }
 }
 
+/// Copies one panel edit into global state and updates affected live pipeline settings.
+/// @param name Key identifying the edited setting; empty for whole-panel/objective refreshes.
 void MainWindow::OnSettingChanged(const QString &name)
 {
+    // Identify the emitting panel so only its corresponding global settings map is modified.
     if (sender() == m_panelAveraging)
     {
         Global::mSettingsAveraging = m_panelAveraging->GetSettings();
@@ -962,16 +1158,21 @@ void MainWindow::OnSettingChanged(const QString &name)
     }
 }
 
+/// Applies one scan-settings snapshot to source, processors, handler, and display widgets.
+/// @param info_in Base map assembled by scan/record orchestration.
+/// @return False only when the selected source rejects hardware-specific settings.
 bool MainWindow::UpdateScanInfo(const QVariantMap& info_in)
 {
-    QVariantMap info = info_in;
-    QStringList keys = Global::mSettingsAveraging.keys();
+    QVariantMap info = info_in; // Mutable copy extended without changing the caller's map.
+    QStringList keys = Global::mSettingsAveraging.keys(); // Averaging keys merged into every worker.
+    // Copy current averaging settings over any stale values in the incoming snapshot.
     foreach (QString key, keys)
         info[key] = Global::mSettingsAveraging[key];
     info["Objective"] = m_panelObjectives->GetCurrentObjective();
     info["DualSource"] = m_dataSource->IsDualSourceOn();
     info["OutputCombinedOnly"] = m_dataSource->GetOutputCombinedOnly();
     info["SecondCamera"] = m_dataSource->IsSourceOn(1);
+    // Classify swept/dual real sources as source type 1; simulators/IMAQ use type 0.
     if (qobject_cast<Telesto2*>(m_dataSource) ||
         qobject_cast<DualCamera*>(m_dataSource) ||
         qobject_cast<DualCameraMonkey*>(m_dataSource) ||
@@ -980,30 +1181,38 @@ bool MainWindow::UpdateScanInfo(const QVariantMap& info_in)
     else
         info["SourceType"] = 0;
 
-    int nScanMode = Global::ptr()->GetScanMode();
+    int nScanMode = Global::ptr()->GetScanMode(); // Authoritative mode for geometry transformation.
+    // One-dimensional acquisition always requests one lateral position.
     if (nScanMode == Global::Mode1D)
         info["SizeX"] = 1;
+    // Phase correction concatenates two lateral directions and therefore doubles X samples.
     if (nScanMode == Global::PhaseCorrection)
     {
         info["PhaseCorrection"] = true;
         info["SizeX"] = info["SizeX"].toInt() * 2;
     }
+    // A Y-oriented 2D scan uses SizeY as its emitted fast-axis frame width.
     if (nScanMode == Global::Mode2D && info["ScanY"].toBool())
     {
         info["SizeX"] = info["SizeY"];
     }
-    int nBScanRepeats = (Global::Mode3D ? Global::mSettingsAveraging["BScanAveraging"].toInt():1);
-    int nSizeX = info["SizeX"].toInt();
+    int nBScanRepeats = (Global::Mode3D ? Global::mSettingsAveraging["BScanAveraging"].toInt():1); // Legacy repeat selection expression.
+    int nSizeX = info["SizeX"].toInt(); // Final lateral width after mode transformation.
     info["SaveComplexData"] = Global::mSettingsGeneral["SaveComplexData"];
+    // Force complex dual-source data for recorded 3D polarization processing.
     if (m_bRecording && info.value("DualSource").toBool() && nScanMode == Global::Mode3D)
         info["SaveComplexData"] = true;
+    // Disable complex output for preview or repeated-B-scan layouts.
     if (!m_bRecording || nBScanRepeats > 1)
         info["SaveComplexData"] = false;
 
+    // Configure every pipeline stage only for a positive frame width.
     if (nSizeX > 0)
     {
+        // Source validation must succeed before downstream buffers adopt this layout.
         if (!m_dataSource->SetScanInfo(info))
             return false;
+        // Give processing, ownership, and display widgets the identical geometry snapshot.
         m_dataProcessors->SetDataInfo(info);
         m_dataHandler->SetDataInfo(info);
         ui->widgetView->SetDataInfo(info);
@@ -1011,17 +1220,22 @@ bool MainWindow::UpdateScanInfo(const QVariantMap& info_in)
         m_dataHandler->SetSizeZ(info["SizeZ"].toInt());
     }
 
+    // Apply spectral shaping even when SizeX is zero, preserving existing processing behavior.
     m_dataProcessors->SetSpectralShaping(info["SpectralShaping"].toBool(), info["ApodizationWindow"].toInt());
     return true;
 }
 
+/// Cancels any external session and displays a source/processor error.
+/// @param msg Human-readable diagnostic supplied by the failing component.
 void MainWindow::OnError(const QString &msg)
 {
-    const bool cancelExternalSource = m_bExternalTtlSessionActive;
+    const bool cancelExternalSource = m_bExternalTtlSessionActive; // Snapshot before clearing session.
+    // Prevent future barrier/rearm callbacks from continuing the failed external session.
     m_bExternalTtlSessionActive = false;
     m_bExternalTtlSourceStopped = false;
     m_bExternalTtlCompletionRequested = false;
     m_bExternalTtlRearmPending = false;
+    // Interrupt source handshake waits and stop acquisition when failure occurred in TTL mode.
     if (cancelExternalSource)
     {
         if (SweptSourceDigitizer* source =
@@ -1031,10 +1245,13 @@ void MainWindow::OnError(const QString &msg)
         }
         StopDataSource(false);
     }
+    // Present the supplied failure in the reusable non-modal critical dialog.
     m_dlgMessage->setText(msg);
     m_dlgMessage->show();
 }
 
+/// Shows/hides the 1D view and connects only the data route needed while visible.
+/// @param bShow Desired visibility state from the checkbox.
 void MainWindow::OnCheckboxShow1DView(bool bShow)
 {
     ui->widget1DView->setVisible(bShow);
@@ -1047,11 +1264,14 @@ void MainWindow::OnCheckboxShow1DView(bool bShow)
                    ui->widget1DView, SLOT(SetData(const qint16*,const float*,int,int)));
 }
 
+/// Shows or hides the derived-map window.
+/// @param bShow Desired visibility state.
 void MainWindow::OnCheckboxShowMapView(bool bShow)
 {
     m_viewMaps->setVisible(bShow);
 }
 
+/// Starts 3D focus recording or the non-3D live focus processing mode.
 void MainWindow::OnFocus()
 {
     if (Global::ptr()->GetScanMode() == Global::Mode3D)
@@ -1063,22 +1283,29 @@ void MainWindow::OnFocus()
         DoScan(DataProcessor::PM_Focus, false);
 }
 
+/// Starts acquisition using the depth-measurement processor mode without cache recording.
 void MainWindow::OnDepthMeasurement()
 {
     DoScan(DataProcessor::PM_DepthMeasurement, false);
 }
 
+/// Handles one recorder completion and advances volume repetition or the external TTL barrier.
 void MainWindow::OnRecorderStopped()
 {
+    // Wait until both recorder objects report they are no longer accepting frames.
     if (!m_dataRecorder->IsRecording() && !m_rawdataRecorder->IsRecording())
     {
+        // Disconnect deliveries and close both writers after the last recorder finishes.
         StopRecorder(false);
 
+        // External sessions coordinate recorder completion with independent source cleanup.
         if (m_bExternalTtlSessionActive)
         {
+            // Process the recorder half only once even if two Stopped signals arrive.
             if (!m_bExternalTtlCompletionRequested)
             {
-                m_bExternalTtlCompletionRequested = true;
+                m_bExternalTtlCompletionRequested = true; // Satisfy recorder half of barrier.
+                // Decrement only finite positive limits; negative represents unlimited acquisition.
                 if (m_nVolumesToSave > 0)
                     --m_nVolumesToSave;
 
@@ -1087,9 +1314,10 @@ void MainWindow::OnRecorderStopped()
 
                 // Recorder completion is needed when Record was pressed during
                 // an existing preview and the source had no frame target.
+                // If source is still running, tell SweptSourceDigitizer the tile is complete.
                 if (!m_bExternalTtlSourceStopped)
                 {
-                    SweptSourceDigitizer* source =
+                    SweptSourceDigitizer* source = // Null unless active source supports this TTL API.
                         qobject_cast<SweptSourceDigitizer*>(m_dataSource);
                     if (source)
                         source->CompleteExternalVolume();
@@ -1098,14 +1326,16 @@ void MainWindow::OnRecorderStopped()
                 }
             }
 
+            // Rearm immediately only if source cleanup/reset has also completed.
             TryRearmExternalTtlRecording();
             return;
         }
 
-        int nScanMode = Global::ptr()->GetScanMode();
+        int nScanMode = Global::ptr()->GetScanMode(); // Mode used by legacy non-TTL repetition.
         if (nScanMode == Global::Mode3D) // && Global::mSettingsRecording["StopRecordingByVolume"].toBool())
         {
             qDebug() << "volumes to save" << m_nVolumesToSave;
+            // Local finite-volume mode decrements and schedules another recording while positive.
             if (!m_client->IsConnected())
             {
                 m_nVolumesToSave--;
@@ -1131,23 +1361,26 @@ void MainWindow::OnRecorderStopped()
 //    system("E:\\src\\OCTAcquisition\\send_OCTdone.exe r");
 }
 
+/// Handles source hardware cleanup completion and advances the external TTL rearm barrier.
 void MainWindow::OnDataSourceStopped()
 {
+    // External mode treats this signal as proof that response LOW/reset HIGH handling returned.
     if (m_bExternalTtlSessionActive)
     {
         // DoStop() has halted imaging, driven the response LOW, and observed
         // movement request HIGH before this signal is emitted.
-        m_bScanning = false;
-        m_bRecording = false;
-        m_bExternalTtlSourceStopped = true;
+        m_bScanning = false; // Permit the next `OnRecord(false)` to start a new scan.
+        m_bRecording = false; // Current tile's recording orchestration has ended.
+        m_bExternalTtlSourceStopped = true; // Satisfy source half of the rearm barrier.
         qDebug() << "External TTL tile acquisition completed";
         TryRearmExternalTtlRecording();
         return;
     }
 
-    int nScanMode = Global::ptr()->GetScanMode();
+    int nScanMode = Global::ptr()->GetScanMode(); // Mode for legacy non-TTL post-scan behavior.
     if (nScanMode == Global::Mode3D) // && Global::mSettingsRecording["StopRecordingByVolume"].toBool())
     {
+        // Legacy finite-volume repetition temporarily gates triggering until the final volume.
         if (m_nVolumesToSave-1 > 0)
         {
             m_dataSource->SetExternalTriggerEnabled(false);
@@ -1158,12 +1391,14 @@ void MainWindow::OnDataSourceStopped()
             m_dataSource->SetRecording(false);
             m_dataSource->PostRecordingCleanUp();
         }
+        // A remote acquisition error repeats the current numbered volume after a delay.
         if (m_dataSource->GetErrorOccurred() && m_client->IsConnected())
         {
             // error occurred, re-scan current volume"
             StopRecorder(false);
             qDebug() << "repeating last scan";
             m_nFileNumberCount--;
+            m_recordingFileNamer.RetryLastTile(); // Reuse the failed custom chunk on the retry.
             QTimer::singleShot(3000, this, SLOT(RepeatLastScan()));
             return;
         }
@@ -1175,11 +1410,14 @@ void MainWindow::OnDataSourceStopped()
     }
 }
 
+/// Handles the stream handler's generic SizeY-derived frame boundary.
 void MainWindow::OnDataSourceMaxFrameReached()
 {
+    // Only 3D acquisition treats SizeY as a volume boundary.
     if (Global::ptr()->GetScanMode() != Global::Mode3D)
         return;
 
+    // Suppress duplicate queued boundary signals for the same scan.
     if (!m_bMaxFrameReached)
     {
         // SweptSourceDigitizer owns the external tile frame target. The generic
@@ -1193,6 +1431,8 @@ void MainWindow::OnDataSourceMaxFrameReached()
     }
 }
 
+/// Reports whether current state selects the swept-source 3D external-trigger protocol.
+/// @return True only for 3D + SweptSourceDigitizer + checked External Trigger.
 bool MainWindow::IsExternalTtlRecording() const
 {
     return Global::ptr()->GetScanMode() == Global::Mode3D &&
@@ -1200,10 +1440,12 @@ bool MainWindow::IsExternalTtlRecording() const
            m_dataSource->GetExternalTrigger();
 }
 
+/// Starts the next external tile only after source cleanup and every recorder have completed.
 void MainWindow::TryRearmExternalTtlRecording()
 {
     // Source and recorder completion arrive from different worker threads.
     // Whichever arrives second schedules exactly one fresh tile run.
+    // Return until every barrier predicate is true and no rearm callback is already queued.
     if (!m_bExternalTtlSessionActive ||
         m_bExternalTtlRearmPending ||
         !m_bExternalTtlSourceStopped ||
@@ -1214,6 +1456,7 @@ void MainWindow::TryRearmExternalTtlRecording()
         return;
     }
 
+    // Source failure permanently ends automatic rearming for this session.
     if (m_dataSource->GetErrorOccurred())
     {
         m_bExternalTtlSessionActive = false;
@@ -1231,25 +1474,32 @@ void MainWindow::TryRearmExternalTtlRecording()
         return;
     }
 
-    m_bExternalTtlRearmPending = true;
+    m_bExternalTtlRearmPending = true; // Guard against duplicate zero-delay callbacks.
+    // Queue rearm on the GUI event loop after the current completion signal unwinds.
     QTimer::singleShot(0, this, [this]()
     {
+        // A manual Stop/error may cancel the session before this queued lambda executes.
         if (!m_bExternalTtlSessionActive)
         {
             m_bExternalTtlRearmPending = false;
             return;
         }
 
+        // Reset both barrier halves and the scheduling guard for the upcoming tile.
         m_bExternalTtlSourceStopped = false;
         m_bExternalTtlCompletionRequested = false;
         m_bExternalTtlRearmPending = false;
         qDebug() << "Re-arming external TTL recording for the next tile";
-        OnRecord(false);
+        OnRecord(false); // Create new files and start a source that waits for request LOW.
     });
 }
 
+/// Mirrors a display intensity-range change into the two editable text fields.
+/// @param dMin New minimum displayed intensity.
+/// @param dMax New maximum displayed intensity.
 void MainWindow::OnImageWindowRangeChanged(double dMin, double dMax)
 {
+    // Block edit callbacks while both fields are updated programmatically.
     ui->lineEditWindowMin->blockSignals(true);
     ui->lineEditWindowMax->blockSignals(true);
     ui->lineEditWindowMin->setText(QString::number(dMin));
@@ -1258,32 +1508,37 @@ void MainWindow::OnImageWindowRangeChanged(double dMin, double dMax)
     ui->lineEditWindowMax->blockSignals(false);
 }
 
+/// Parses whichever window-level field emitted the edit and applies a valid numeric value.
 void MainWindow::OnEditWindowLevel()
 {
+    // Handle minimum and maximum fields separately based on Qt's sender pointer.
     if (sender() == ui->lineEditWindowMin)
     {
-        bool ok;
-        double val = ui->lineEditWindowMin->text().trimmed().toDouble(&ok);
+        bool ok; // Receives whether the field contained a valid floating-point number.
+        double val = ui->lineEditWindowMin->text().trimmed().toDouble(&ok); // Parsed minimum.
         if (ok)
             ui->widgetView->SetImageWindowRangeMin(val);
     }
     else if (sender() == ui->lineEditWindowMax)
     {
-        bool ok;
-        double val = ui->lineEditWindowMax->text().trimmed().toDouble(&ok);
+        bool ok; // Receives whether the maximum field parsed successfully.
+        double val = ui->lineEditWindowMax->text().trimmed().toDouble(&ok); // Parsed maximum.
         if (ok)
             ui->widgetView->SetImageWindowRangeMax(val);
     }
 }
 
+/// Receives the No Preview checkbox change; acquisition reads the checkbox directly at startup.
+/// @param bNoPreview New checkbox state, intentionally unused by this legacy slot.
 void MainWindow::OnCheckboxNoPreview(bool bNoPreview)
 {
-
+    Q_UNUSED(bNoPreview); // Keep the signal-compatible slot without an unused-parameter warning.
 }
 
+/// Prompts for and connects the remote OCT command server.
 void MainWindow::OnConnectServer()
 {
-    DialogConnectServer dlg(this);
+    DialogConnectServer dlg(this); // Stack-owned address dialog parented to MainWindow.
     dlg.SetServerAddress(m_client->GetUrl());
     if (dlg.exec() == QDialog::Accepted)
     {
@@ -1292,11 +1547,14 @@ void MainWindow::OnConnectServer()
     }
 }
 
+/// Disconnects the remote OCT command client.
 void MainWindow::OnDisconnectServer()
 {
     m_client->Disconnect();
 }
 
+/// Logs file-transfer errors or displays command-server connection errors.
+/// @param msg Human-readable client failure.
 void MainWindow::OnConnectError(const QString &msg)
 {
     if (sender() == m_clientFileTransfer) // && msg.contains("unable to write", Qt::CaseInsensitive))
@@ -1307,9 +1565,10 @@ void MainWindow::OnConnectError(const QString &msg)
         QMessageBox::warning(this, "Connection Error", msg);
 }
 
+/// Prompts for and connects the background data-transfer server.
 void MainWindow::OnConnectFileServer()
 {
-    DialogConnectServer dlg(this);
+    DialogConnectServer dlg(this); // Stack-owned address dialog reused for file transfer.
     dlg.SetServerAddress(m_clientFileTransfer->GetUrl());
     if (dlg.exec() == QDialog::Accepted)
     {
@@ -1318,17 +1577,22 @@ void MainWindow::OnConnectFileServer()
     }
 }
 
+/// Disconnects file transfer and drops any queued outgoing paths.
 void MainWindow::OnDisconnectFileServer()
 {
     m_clientFileTransfer->Disconnect();
     m_clientFileTransfer->ClearQueue();
 }
 
+/// Starts a remote-requested recording immediately or defers it until current recorders finish.
+/// @param b2ndAngle True when the remote request selects second-angle geometry/output.
 void MainWindow::OnScanRequestedFromClient(bool b2ndAngle)
 {
+    // Store transient origin/angle properties read by `UpdateSecondAngleInfo()`.
     setProperty("request_from_client", true);
     setProperty("2nd_angle", b2ndAngle);
     qDebug() << "Received scan request from stage";
+    // Start now only when both file writers are idle; otherwise remember one pending request.
     if (!m_dataRecorder->IsRecording() && !m_rawdataRecorder->IsRecording())
     {
     //    qDebug() << "Scan now";
@@ -1338,6 +1602,7 @@ void MainWindow::OnScanRequestedFromClient(bool b2ndAngle)
         m_bScanRequestedFromClient = true;
 }
 
+/// Reissues the last client scan using the angle retained in the dynamic property.
 void MainWindow::RepeatLastScan()
 {
     OnScanRequestedFromClient(property("2nd_angle").toBool());
