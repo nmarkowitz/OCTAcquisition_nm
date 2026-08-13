@@ -5,6 +5,7 @@
 // MainWindow, generated UI, toolbox panels, acquisition sources, processing/recording workers,
 // networking helpers, and Qt utility headers used by the orchestration implementation.
 #include "MainWindow.h"
+#include "ScanMetadataWriter.h"
 #include "ui_MainWindow.h"
 #include "PanelScanPattern.h"
 #include "PanelAveraging.h"
@@ -45,7 +46,6 @@
 #include "DialogConnectServer.h"
 #include "DataTransferClient.h"
 #include "NiftiCompressionWorker.h"
-#include <QJsonDocument>
 #include <QFile>
 
 /// Constructs the GUI and all long-lived worker-thread pipeline objects.
@@ -850,6 +850,12 @@ void MainWindow::OnRecord(bool bManualStart)
             Global::mSettingsGeneral["TilesInTiling2"].toInt(),
             Global::mSettingsGeneral["AcquisitionLabels"].toString());
         m_recordingFileNamer.StartSession();
+        // A manual Record request begins one metadata document. Automatic tile/volume rearms append
+        // entries to this same in-memory list and atomically rewrite the same JSON path.
+        m_recordingManifestPath.clear();
+        m_recordingSessionUnits.clear();
+        m_recordingSessionStartedUtc =
+            QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
         // Ensure the source's internal trigger gate is open for the first tile.
         if (m_bExternalTtlSessionActive)
             m_dataSource->SetExternalTriggerEnabled(true);
@@ -991,16 +997,181 @@ void MainWindow::OnRecord(bool bManualStart)
         qDebug() << "Custom recording name: acquisition" << customNames.acquisitionNumber
                  << customNames.acquisitionLabel << "chunk" << customNames.chunkNumber;
     }
+
+    // Resolve every output path before starting either recorder. One manifest can therefore name
+    // the complete run even when processed and spectral data are written by separate workers.
+    QString processedOutputPath;
+    QString spectralOutputPath;
+    if (nDataFormat == SettingsGeneral::Processed ||
+        nDataFormat == SettingsGeneral::SpectralAndProcessed)
+    {
+        if (useCustomNames)
+            processedOutputPath = prefix + customNames.processedFileName;
+        else if (bKeepNum)
+            processedOutputPath = QString("%1%2processed_%3.nii")
+                                      .arg(prefix)
+                                      .arg(fn_extra.isEmpty() ? "" : fn_extra + "_")
+                                      .arg(nNum, 4, 10, QChar('0'));
+        else
+            processedOutputPath = QString("%1%2processed.nii")
+                                      .arg(prefix)
+                                      .arg(fn_extra.isEmpty() ? "" : fn_extra + "_");
+    }
+    if (nDataFormat == SettingsGeneral::Spectral ||
+        nDataFormat == SettingsGeneral::SpectralAndProcessed)
+    {
+        if (useCustomNames)
+            spectralOutputPath = prefix + customNames.spectralFileName;
+        else
+            spectralOutputPath = QString("%1%2spectral_%3.%4")
+                                     .arg(prefix)
+                                     .arg(fn_extra.isEmpty() ? "" : fn_extra + "_")
+                                     .arg(nNum, 4, 10, QChar('0'))
+                                     .arg(map["Save12BitRaw"].toBool() ? "raw" : "nii");
+    }
+
+    // Describe portable output names and storage types without retaining this workstation's
+    // absolute dataset path in the reconstruction document.
+    QVariantList manifestOutputs;
+    if (!processedOutputPath.isEmpty())
+    {
+        QVariantMap output;
+        output["role"] = "processed";
+        output["file_name"] = QFileInfo(processedOutputPath).fileName();
+        output["container"] = "NIfTI-1 single file";
+        output["sample_type"] = "float32";
+        output["compression_after_close"] = map["Compression"].toBool();
+        manifestOutputs.append(output);
+    }
+    if (!spectralOutputPath.isEmpty())
+    {
+        QVariantMap output;
+        output["role"] = "spectral";
+        output["file_name"] = QFileInfo(spectralOutputPath).fileName();
+        output["container"] = map["Save12BitRaw"].toBool()
+                                  ? "headerless packed 12-bit raw"
+                                  : "NIfTI-1 single file";
+        output["sample_type"] = map["Save12BitRaw"].toBool()
+                                    ? "packed_uint12" : "uint16";
+        if (map["Save12BitRaw"].toBool())
+        {
+            output["packing"] = "little-endian groups of two samples in three bytes: sample0 in bits 0-11, sample1 in bits 12-23";
+            output["bytes_per_two_samples"] = 3;
+        }
+        output["compression_after_close"] =
+            map["Compression"].toBool() && !map["Save12BitRaw"].toBool();
+        manifestOutputs.append(output);
+    }
+
+    // Preserve both the original panel ownership and the final flattened values used for this run.
+    QVariantMap groupedSettings;
+    groupedSettings["general"] = Global::mSettingsGeneral;
+    groupedSettings["scan_pattern"] = Global::mSettingsScanPattern;
+    groupedSettings["averaging"] = Global::mSettingsAveraging;
+    groupedSettings["processing"] = Global::mSettingsProcessing;
+    groupedSettings["recording"] = Global::mSettingsRecording;
+    groupedSettings["focus_depth"] = Global::mSettingsFocusDepth;
+
+    // The source panel is not backed by one of Global's settings maps, so capture its
+    // acquisition-relevant state explicitly alongside the other panel-owned settings.
+    QVariantMap dataSourceSettings;
+    dataSourceSettings["source_name"] = m_panelDataSource->GetCurrentSource();
+    dataSourceSettings["external_trigger_enabled"] = m_dataSource->GetExternalTrigger();
+    dataSourceSettings["primary_source_enabled"] = m_dataSource->IsSourceOn(0);
+    dataSourceSettings["secondary_source_enabled"] = m_dataSource->IsSourceOn(1);
+    dataSourceSettings["combined_source_output_only"] =
+        m_dataSource->GetOutputCombinedOnly();
+    groupedSettings["data_source"] = dataSourceSettings;
+
+    QVariantMap effectiveSettings = map;
+    effectiveSettings.unite(Global::mSettingsProcessing);
+    effectiveSettings.unite(Global::mSettingsFocusDepth);
+    const int objectiveIndex = m_panelObjectives->GetCurrentObjective();
+    effectiveSettings["Objective"] = objectiveIndex;
+    effectiveSettings["ScanMode"] = nScanMode;
+    effectiveSettings["DataSourceName"] = m_panelDataSource->GetCurrentSource();
+    effectiveSettings["ExternalTriggerEnabled"] = m_dataSource->GetExternalTrigger();
+    effectiveSettings["PrimarySourceEnabled"] = m_dataSource->IsSourceOn(0);
+    effectiveSettings["SecondarySourceEnabled"] = m_dataSource->IsSourceOn(1);
+    effectiveSettings["CombinedSourceOutputOnly"] =
+        m_dataSource->GetOutputCombinedOnly();
+    effectiveSettings["SourceType"] =
+        (qobject_cast<Telesto2*>(m_dataSource) ||
+         qobject_cast<DualCamera*>(m_dataSource) ||
+         qobject_cast<DualCameraMonkey*>(m_dataSource) ||
+         qobject_cast<SweptSourceDigitizer*>(m_dataSource)) ? 1 : 0;
+
+    const QVariantMap objective = Global::mObjectives.value(objectiveIndex).toMap();
+    const QString primaryOutputPath = !processedOutputPath.isEmpty()
+                                          ? processedOutputPath : spectralOutputPath;
+    const QFileInfo primaryOutputInfo(primaryOutputPath);
+    // The first output fixes the session manifest name. Later automatic volumes keep this path even
+    // though their NIfTI/raw filenames advance to new chunks or tile numbers.
+    if (m_recordingManifestPath.isEmpty())
+    {
+        if (m_recordingSessionStartedUtc.isEmpty())
+        {
+            m_recordingSessionStartedUtc =
+                QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
+        }
+        const QString portableSessionTimestamp =
+            QDateTime::currentDateTimeUtc().toString("yyyyMMdd'T'HHmmsszzz'Z'");
+        m_recordingManifestPath = primaryOutputInfo.absolutePath() +
+                                  "/recording_session_" + portableSessionTimestamp + ".json";
+    }
+
+    QVariantMap recordingUnit;
+    recordingUnit["recording_unit_number"] = m_recordingSessionUnits.size() + 1;
+    recordingUnit["started_utc"] =
+        QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
+    recordingUnit["automatic_session_continuation"] = !bManualStart;
+    recordingUnit["output_files"] = manifestOutputs;
+    recordingUnit["effective_settings"] = effectiveSettings;
+    if (useCustomNames)
+    {
+        recordingUnit["acquisition_number"] = customNames.acquisitionNumber;
+        recordingUnit["acquisition_label"] = customNames.acquisitionLabel;
+        recordingUnit["chunk_number"] = customNames.chunkNumber;
+    }
+    QVariantList prospectiveSessionUnits = m_recordingSessionUnits;
+    prospectiveSessionUnits.append(recordingUnit);
+
+    QString manifestError;
+    QVariantMap liveProcessingState;
+    const bool stateCaptured = QMetaObject::invokeMethod(
+        m_dataProcessors,
+        "GetReconstructionState",
+        Qt::BlockingQueuedConnection,
+        Q_RETURN_ARG(QVariantMap, liveProcessingState));
+    if (!stateCaptured)
+        manifestError = "Could not capture the live processor state for the scan manifest.";
+    if (!stateCaptured ||
+        !ScanMetadataWriter::Write(m_recordingManifestPath,
+                                   nScanMode,
+                                   m_recordingSessionStartedUtc,
+                                   groupedSettings,
+                                   liveProcessingState,
+                                   objective,
+                                   Global::mConfigPath,
+                                   prospectiveSessionUnits,
+                                   &manifestError))
+    {
+        // Do not create image data that lacks the metadata and calibration needed to interpret it.
+        qWarning() << manifestError;
+        m_dataSource->SetRecording(false);
+        ui->widgetView->setProperty("IsRecording", false);
+        m_bExternalTtlSessionActive = false;
+        QMessageBox::critical(this, "Record", manifestError);
+        return;
+    }
+    // Commit the in-memory session list only after the prospective JSON was safely replaced.
+    m_recordingSessionUnits = prospectiveSessionUnits;
+
     // Configure/start the processed recorder for processed-only or combined storage.
     if (nDataFormat == 0 || nDataFormat == 2)
     {
         map["RawData"] = false;
-        if (useCustomNames)
-            map["Filename"] = prefix + customNames.processedFileName;
-        else if (bKeepNum)
-            map["Filename"] = QString("%1%2processed_%3.nii").arg(prefix).arg(fn_extra.isEmpty()?"":(fn_extra)+"_").arg(nNum, 4, 10, QChar('0'));
-        else
-            map["Filename"] = QString("%1%2processed.nii").arg(prefix).arg(fn_extra.isEmpty()?"":(fn_extra)+"_");
+        map["Filename"] = processedOutputPath;
         qDebug() << map["Filename"].toString();
         m_dataRecorder->SetDataInfo(map);
         m_dataRecorder->SetStartFrame(m_dataHandler->GetCurrentSourceFrame()+1);
@@ -1014,11 +1185,7 @@ void MainWindow::OnRecord(bool bManualStart)
     if (nDataFormat == 1 || nDataFormat == 2)
     {
         map["RawData"] = true;
-        if (useCustomNames)
-            map["Filename"] = prefix + customNames.spectralFileName;
-        else
-            map["Filename"] = QString("%1%2spectral_%3.%4").arg(prefix).arg(fn_extra.isEmpty()?"":(fn_extra)+"_")
-                                  .arg(nNum, 4, 10, QChar('0')).arg(map["Save12BitRaw"].toBool()?"raw":"nii");
+        map["Filename"] = spectralOutputPath;
         qDebug() << map["Filename"].toString();
         m_rawdataRecorder->SetDataInfo(map);
         m_rawdataRecorder->SetStartFrame(m_dataHandler->GetCurrentSourceFrame()+1);
@@ -1028,26 +1195,6 @@ void MainWindow::OnRecord(bool bManualStart)
         connect(m_dataHandler, SIGNAL(SourceDataBufferReady(const qint16*,int,int,qlonglong)),
                 m_rawdataRecorder, SLOT(OnSourceDataAvailable(const qint16*,int,int,qlonglong)),
                 Qt::ConnectionType(Qt::UniqueConnection|Qt::QueuedConnection));
-
-        // Save sidecar acquisition metadata once at the start of a manual packed-raw session.
-        if (map["Save12BitRaw"].toBool() && bManualStart)
-        {
-            // Give a custom session sidecar the same identifying stem as its first spectral tile.
-            const QString rawInfoName = useCustomNames
-                ? QFileInfo(customNames.spectralFileName).completeBaseName() + "_info.json"
-                : "raw_info.json";
-            QFile file(prefix + rawInfoName); // Sidecar file in the selected dataset folder.
-            if (file.open(QIODevice::WriteOnly | QIODevice::Text))
-            {
-                QVariantMap info = map; // Copy so transient filename can be removed before JSON.
-                info.remove("Filename");
-                info["StartTime"] = QDateTime::currentDateTime();
-                file.write(QJsonDocument::fromVariant(info).toJson());
-                file.close();
-            }
-            else
-                qDebug() << "Could not save raw info to json file";
-        }
     }
 //    qDebug() << "**************start " << QDateTime::currentDateTime();
     m_bRecording = true; // Recorders are configured and should participate in stop/completion logic.

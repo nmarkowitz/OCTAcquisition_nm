@@ -1,4 +1,5 @@
 #include "DataProcessor.h"
+#include "SpectralCalibration.h"
 #include "Spline3_float.h"
 #include <math.h>
 #include <stdio.h>
@@ -68,8 +69,9 @@ DataProcessor::DataProcessor(QObject *parent) :
     DispCoeff(-0.0001),
     m_outBuffer(NULL),
     m_bBusy(false),
-    m_bUseLog(true),
     m_bSpectralShaping(false),
+    m_bUseLog(true),
+    m_bSpectralCalibrationLoaded(false),
     m_nSpectralShapingMethod(0),
     m_bDualSource(false),
     m_bSecondCamera(false),
@@ -840,47 +842,91 @@ void DataProcessor::Resample_Lambda_dual_cam (int N, float DispCoeff, float** La
 }
 void DataProcessor::Resample_Lambda_SweptSource(int N, float DispCoeff, float** Lambda_Old, float** Lambda_New)
 {
-    // This is now just a placeholder,
-    // The actual resampling is loaded here from previous calibration
-    QString filePath_Old = "D:\\SweptSourcePreliminaryData\\2026_06_18_ManyPeaks\\output\\intpX.bin";
-    QString filePath_New = "D:\\SweptSourcePreliminaryData\\2026_06_18_ManyPeaks\\output\\intpXp.bin";
-    QFile file_old(filePath_Old);
-    QFile file_new(filePath_New);
-    if (!file_old.open(QIODevice::ReadOnly)) {
-        qWarning() << "Could not open intpX file for reading:" << file_old.errorString();
-        return;
-    }
-    QByteArray fileData_Old = file_old.readAll();
-    file_old.close();
-    if (!file_new.open(QIODevice::ReadOnly)) {
-        qWarning() << "Could not open intpXp file for reading:" << file_new.errorString();
-        return;
-    }
-    QByteArray fileData_New = file_new.readAll();
-    file_new.close();
-    const char* rawBuffer = fileData_Old.constData();
-    const float* floatArray_Old = reinterpret_cast<const float*>(rawBuffer);
-    rawBuffer = fileData_New.constData();
-    const float* floatArray_New = reinterpret_cast<const float*>(rawBuffer);
-     qDebug() << "N var" << N;
-     qDebug() << "m_nSizeZ" << m_nSizeZ;
-    for(int i = 0; i<m_nSizeZ ;i++) {
-        (*Lambda_Old)[i] = floatArray_Old[i];
-        (*Lambda_New)[i] = floatArray_New[i];
+    Q_UNUSED(DispCoeff);
 
-    }
-    if (IsDualSource()) {
-        for(int i = 0; i<m_nSizeZ ;i++) {
-            (*Lambda_Old)[i+N] = floatArray_Old[i];
-            (*Lambda_New)[i+N] = floatArray_New[i];
+    // Load the phase axes used by swept-source interpolation. If the workstation calibration is
+    // unavailable or has a different length, use identity coordinates and report that exact choice
+    // through GetReconstructionState() so the manifest still reproduces live processing.
+    QVector<float> measuredPhase;
+    QVector<float> uniformPhase;
+    QString calibrationError;
+    m_bSpectralCalibrationLoaded = SpectralCalibration::LoadInterpolationAxes(
+        m_nSizeZ, &measuredPhase, &uniformPhase, &calibrationError);
+    if (!m_bSpectralCalibrationLoaded)
+    {
+        qWarning() << calibrationError << "Using identity spectral interpolation.";
+        measuredPhase.resize(m_nSizeZ);
+        uniformPhase.resize(m_nSizeZ);
+        for (int sample = 0; sample < m_nSizeZ; ++sample)
+        {
+            measuredPhase[sample] = sample;
+            uniformPhase[sample] = sample;
         }
     }
-    float val_Old = floatArray_Old[1];
-    qDebug() << "intpX index" << 1 << "value:" << val_Old;
-    float val_New = floatArray_New[1];
-    qDebug() << "intpXp index" << 1 << "value:" << val_New;
 
+    // Copy the first channel's measured and target axes into the FFTW-owned processing buffers.
+    for (int sample = 0; sample < m_nSizeZ; ++sample)
+    {
+        (*Lambda_Old)[sample] = measuredPhase[sample];
+        (*Lambda_New)[sample] = uniformPhase[sample];
+    }
 
+    // Both digitizer channels currently share one swept-source calibration curve.
+    if (IsDualSource())
+    {
+        for (int sample = 0; sample < m_nSizeZ; ++sample)
+        {
+            (*Lambda_Old)[sample + N] = measuredPhase[sample];
+            (*Lambda_New)[sample + N] = uniformPhase[sample];
+        }
+    }
+}
+
+QVariantMap DataProcessor::GetReconstructionState() const
+{
+    QVariantMap state;
+    state["sample_count"] = m_nSizeZ;
+    state["dual_source"] = m_bDualSource;
+    state["reference_ready"] = m_bReferenceReady;
+    state["spectral_shaping_enabled"] = m_bSpectralShaping;
+    state["spectral_shaping_method"] = m_nSpectralShapingMethod;
+    state["log_intensity_output"] = m_bUseLog;
+
+    // Serialize the exact interpolation coordinates currently cached by this processor. This also
+    // captures identity fallback and guarantees the metadata describes the values actually used.
+    QVariantList measuredCoordinates;
+    QVariantList uniformCoordinates;
+    measuredCoordinates.reserve(m_nSizeZ);
+    uniformCoordinates.reserve(m_nSizeZ);
+    for (int sample = 0; sample < m_nSizeZ; ++sample)
+    {
+        measuredCoordinates.append(static_cast<double>(Lambda_Old[sample]));
+        uniformCoordinates.append(static_cast<double>(Lambda_New[sample]));
+    }
+    state["measured_nonuniform_wavenumber_phase_coordinate"] = measuredCoordinates;
+    state["uniform_wavenumber_phase_coordinate"] = uniformCoordinates;
+    state["spectral_sampling_coordinate_source"] =
+        m_bSpectralCalibrationLoaded
+            ? SpectralCalibration::CalibrationId()
+            : "identity_coordinates_used_by_live_processor";
+
+    // Reference-derived arrays are meaningful only after the operator has captured a reference.
+    if (m_bReferenceReady)
+    {
+        const int valueCount = m_nSizeZ * (m_bDualSource ? 2 : 1);
+        QVariantList referenceValues;
+        QVariantList shapingValues;
+        referenceValues.reserve(valueCount);
+        shapingValues.reserve(valueCount);
+        for (int sample = 0; sample < valueCount; ++sample)
+        {
+            referenceValues.append(static_cast<double>(Reference[sample]));
+            shapingValues.append(static_cast<double>(SpectralCorrection[sample]));
+        }
+        state["reference_spectrum"] = referenceValues;
+        state["spectral_shaping_correction"] = shapingValues;
+    }
+    return state;
 }
 
 /***************************************************************************/

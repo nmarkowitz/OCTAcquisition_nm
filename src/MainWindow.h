@@ -13,6 +13,8 @@
 #include <QMap>
 // Measure scan/recording elapsed time for status reporting.
 #include <QElapsedTimer>
+#include <QString>
+#include <QVariantList>
 // Declare processing-related data types used by MainWindow connections.
 #include "DataProcessor.h"
 #include "RecordingFileNamer.h"
@@ -187,6 +189,9 @@ private:
     QThread m_threadNiftiCompression; // Event loop that prevents gzip from blocking rearm/UI work.
     qlonglong m_nFileNumberCount; // Numeric suffix for successive tile/volume filenames.
     RecordingFileNamer m_recordingFileNamer; // Expands custom names and tracks tile groups per Record.
+    QString m_recordingManifestPath; // One stable JSON path shared by every file in a Record session.
+    QString m_recordingSessionStartedUtc; // Preserved UTC timestamp for the current manual session.
+    QVariantList m_recordingSessionUnits; // Per-tile/output entries accumulated into the one JSON.
 
     bool m_b3DFocusing; // True while the 3D focus-finding workflow is active.
     bool m_bAutoTransferData; // True when saved files should be sent automatically.

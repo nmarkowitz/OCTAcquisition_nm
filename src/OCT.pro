@@ -19,6 +19,8 @@ SOURCES += main.cpp\
         MainWindow.cpp \
     Raw12BitWriter.cpp \
     RecordingFileNamer.cpp \
+    ScanMetadataWriter.cpp \
+    SpectralCalibration.cpp \
     NiftiCompressionWorker.cpp \
     SweptSourceDigitizer.cpp \
     WidgetToolBox.cpp \
@@ -73,6 +75,8 @@ HEADERS  += MainWindow.h \
     IoBuffer.h \
     Raw12BitWriter.h \
     RecordingFileNamer.h \
+    ScanMetadataWriter.h \
+    SpectralCalibration.h \
     NiftiCompressionWorker.h \
     PrintVar.h \
     SweptSourceDigitizer.h \

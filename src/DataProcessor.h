@@ -4,6 +4,7 @@
 #include <QObject>
 #include "fftw3.h"
 #include <QMutex>
+#include <QVariantMap>
 
 class Spline3;
 
@@ -80,6 +81,9 @@ signals:
     void FocusFittingProgress(int n);
 
 public slots:
+    /// Returns the live reference-dependent values needed to reproduce this processor's output.
+    /// @return A portable map containing readiness, reference, and spectral-shaping arrays.
+    QVariantMap GetReconstructionState() const;
     void UpdateReference(float* Bscan_Orig);
     void Process();
     void SetDataInfo(const QVariantMap& info);
@@ -163,6 +167,7 @@ private:
 
     bool    m_bSpectralShaping;
     bool    m_bUseLog;
+    bool    m_bSpectralCalibrationLoaded; // True when the live axes came from external calibration data.
     int     m_nSpectralShapingMethod;
     bool    m_bDualSource;
     bool    m_bSecondCamera;

@@ -30,6 +30,9 @@ signals:
     void PhaseDataAvailable(float* data, int nsize, int frame);
 
 public slots:
+    /// Obtains a thread-safe reconstruction snapshot from the primary numerical worker.
+    /// @return Reference-dependent arrays shared by all processing workers.
+    QVariantMap GetReconstructionState();
     void ClearAll();
     void OnSourceDataAvailable(const qint16 *data, int nSize, int nFrame, qlonglong scan_id);
     void OnProcessedDataAvailable(const float* buffer, int nSize, int nFrame, qlonglong scan_id);

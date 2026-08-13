@@ -16,6 +16,21 @@ DataProcessors::~DataProcessors()
     ClearAll();
 }
 
+QVariantMap DataProcessors::GetReconstructionState()
+{
+    QVariantMap state;
+    if (m_processors.isEmpty())
+        return state;
+
+    // The numerical worker owns its arrays in a separate thread; a blocking queued call takes a
+    // consistent snapshot without racing an active reference update.
+    QMetaObject::invokeMethod(m_processors[0],
+                              "GetReconstructionState",
+                              Qt::BlockingQueuedConnection,
+                              Q_RETURN_ARG(QVariantMap, state));
+    return state;
+}
+
 void DataProcessors::InitializeAll()
 {
     ClearAll();
