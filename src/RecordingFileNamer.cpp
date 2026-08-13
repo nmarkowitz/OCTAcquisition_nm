@@ -1,14 +1,17 @@
 /// @file RecordingFileNamer.cpp
-/// Implements validation, session counting, placeholder expansion, and Windows-safe filename
-/// cleanup for recording files created by `MainWindow::OnRecord()`.
+/// Implements descriptive naming, spectral sequence discovery, and the atomic filenames.csv map.
 #include "RecordingFileNamer.h"
 
 #include "DataStructures.h"
 
+#include <QDir>
+#include <QFile>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QSet>
 
 RecordingFileNamer::RecordingFileNamer() :
+    m_startChunk(1),
     m_tilesInTilingOne(0),
     m_tilesInTilingTwo(0),
     m_nextTileOrdinal(0)
@@ -16,12 +19,14 @@ RecordingFileNamer::RecordingFileNamer() :
 }
 
 void RecordingFileNamer::Configure(const QString& fileNameTemplate,
+                                   int startChunk,
                                    int tilesInTilingOne,
                                    int tilesInTilingTwo,
                                    const QString& acquisitionLabels)
 {
     m_fileNameTemplate = fileNameTemplate.trimmed();
     // Defensive clamping also protects callers other than the validated Settings dialog.
+    m_startChunk = qMax(1, startChunk);
     m_tilesInTilingOne = qMax(0, tilesInTilingOne);
     m_tilesInTilingTwo = qMax(0, tilesInTilingTwo);
     m_acquisitionLabels = ParseAcquisitionLabels(acquisitionLabels);
@@ -51,11 +56,11 @@ RecordingFileNames RecordingFileNamer::NextFileNames(int storageFormat,
     RecordingFileNames names; // Complete naming context returned to the recording orchestrator.
     names.tileOrdinal = m_nextTileOrdinal;
 
-    // Tiling 1 owns the first configured number of tiles and starts at chunk 0001.
+    // Tiling 1 owns the first configured number of tiles and honors resumed chunk numbering.
     if (m_tilesInTilingOne > 0 && m_nextTileOrdinal < m_tilesInTilingOne)
     {
         names.acquisitionNumber = 1;
-        names.chunkNumber = static_cast<int>(m_nextTileOrdinal) + 1;
+        names.chunkNumber = static_cast<int>(m_nextTileOrdinal) + m_startChunk;
     }
     // Tiling 2 may have a different size and restarts its own chunk at 0001.
     else if (m_tilesInTilingOne > 0 && m_tilesInTilingTwo > 0 &&
@@ -75,7 +80,7 @@ RecordingFileNames RecordingFileNamer::NextFileNames(int storageFormat,
     else
     {
         names.acquisitionNumber = 1;
-        names.chunkNumber = static_cast<int>(m_nextTileOrdinal) + 1;
+        names.chunkNumber = static_cast<int>(m_nextTileOrdinal) + m_startChunk;
     }
 
     // Prefer the corresponding human label, then fall back to an unambiguous group number.
@@ -106,6 +111,12 @@ RecordingFileNames RecordingFileNamer::NextFileNames(int storageFormat,
             "spectral", save12BitRaw ? ".raw" : ".nii", remoteName,
             names.chunkNumber, names.acquisitionLabel, writesBoth);
     }
+
+    // Preserve the former long OCT name as metadata rather than using it as an on-disk data name.
+    // `$type$` now expands to `oct`, matching the modality suffix used by descriptive examples.
+    names.descriptiveFileName = ExpandFileName(
+        "oct", writesSpectral && save12BitRaw ? ".raw" : ".nii", remoteName,
+        names.chunkNumber, names.acquisitionLabel, false);
 
     // Commit exactly one tile after every selected output has used the shared context.
     ++m_nextTileOrdinal;
@@ -171,6 +182,119 @@ QString RecordingFileNamer::Validate(const QString& fileNameTemplate,
     return QString();
 }
 
+qlonglong RecordingFileNamer::FindLastSpectralNumber(const QString& datasetDirectory)
+{
+    const QDir directory(datasetDirectory);
+    const QStringList filters = QStringList()
+        << "spectral_*.nii" << "spectral_*.nii.gz" << "spectral_*.raw";
+    const QStringList fileNames = directory.entryList(filters, QDir::Files, QDir::Name);
+    const QRegularExpression spectralName(
+        "^spectral_(\\d+)\\.(?:nii(?:\\.gz)?|raw)$",
+        QRegularExpression::CaseInsensitiveOption);
+
+    qlonglong greatestNumber = 0;
+    foreach (const QString& fileName, fileNames)
+    {
+        const QRegularExpressionMatch match = spectralName.match(fileName);
+        if (!match.hasMatch())
+            continue;
+
+        bool converted = false;
+        const qlonglong number = match.captured(1).toLongLong(&converted);
+        if (converted && number > greatestNumber)
+            greatestNumber = number;
+    }
+    return greatestNumber;
+}
+
+bool RecordingFileNamer::UpdateFileNameMapping(const QString& datasetDirectory,
+                                               const QString& rawFileName,
+                                               const QString& descriptiveFileName,
+                                               const QString& creationDateTime,
+                                               const QString& jsonFileName,
+                                               QString* error)
+{
+    const QDir directory(datasetDirectory);
+    if (!directory.exists())
+    {
+        if (error)
+            *error = QString("The recording directory does not exist: %1")
+                         .arg(datasetDirectory);
+        return false;
+    }
+
+    const QString csvFileName = directory.filePath("filenames.csv");
+    QStringList retainedRows;
+    QFile existingFile(csvFileName);
+    if (existingFile.exists())
+    {
+        if (!existingFile.open(QIODevice::ReadOnly | QIODevice::Text))
+        {
+            if (error)
+                *error = QString("Could not read filename mapping %1: %2")
+                             .arg(csvFileName, existingFile.errorString());
+            return false;
+        }
+
+        const QString existingText = QString::fromUtf8(existingFile.readAll());
+        existingFile.close();
+        const QStringList existingRows =
+            existingText.split(QRegularExpression("\\r?\\n"), Qt::SkipEmptyParts);
+        const QString existingHeader = existingRows.isEmpty()
+                                           ? QString()
+                                           : existingRows.first().trimmed();
+        const bool hasLegacyHeader =
+            existingHeader.compare("rawname,descname", Qt::CaseInsensitive) == 0;
+        const bool hasCurrentHeader =
+            existingHeader.compare("rawname,descname,datetime,json", Qt::CaseInsensitive) == 0;
+        if (!existingRows.isEmpty() && !hasLegacyHeader && !hasCurrentHeader)
+        {
+            if (error)
+                *error = QString("Filename mapping %1 does not have the required "
+                                 "rawname,descname,datetime,json header.")
+                             .arg(csvFileName);
+            return false;
+        }
+
+        // Retain every other mapping, but replace the current raw name during a retry.
+        for (int rowIndex = 1; rowIndex < existingRows.size(); ++rowIndex)
+        {
+            const QString row = existingRows[rowIndex].trimmed();
+            const QString existingRawName = row.section(',', 0, 0).trimmed();
+            if (existingRawName.compare(rawFileName, Qt::CaseInsensitive) != 0)
+                // Preserve legacy mappings while adding empty values for the two new columns.
+                retainedRows.append(hasLegacyHeader ? row + ",," : row);
+        }
+    }
+
+    QSaveFile outputFile(csvFileName);
+    // Write explicit CRLF bytes so the CSV is identical across Qt platform text translations.
+    if (!outputFile.open(QIODevice::WriteOnly))
+    {
+        if (error)
+            *error = QString("Could not create filename mapping %1: %2")
+                         .arg(csvFileName, outputFile.errorString());
+        return false;
+    }
+
+    QByteArray output("rawname,descname,datetime,json\r\n");
+    foreach (const QString& row, retainedRows)
+        output += row.toUtf8() + "\r\n";
+    output += EscapeCsvField(rawFileName).toUtf8() + "," +
+              EscapeCsvField(descriptiveFileName).toUtf8() + "," +
+              EscapeCsvField(creationDateTime).toUtf8() + "," +
+              EscapeCsvField(jsonFileName).toUtf8() + "\r\n";
+
+    if (outputFile.write(output) != output.size() || !outputFile.commit())
+    {
+        if (error)
+            *error = QString("Could not commit filename mapping %1: %2")
+                         .arg(csvFileName, outputFile.errorString());
+        return false;
+    }
+    return true;
+}
+
 QStringList RecordingFileNamer::ParseAcquisitionLabels(const QString& acquisitionLabels)
 {
     QStringList parsedLabels; // Ordered non-empty labels returned to validation and expansion.
@@ -205,6 +329,14 @@ QString RecordingFileNamer::RemoveKnownExtension(QString fileName)
         fileName.chop(4);
     }
     return fileName;
+}
+
+QString RecordingFileNamer::EscapeCsvField(QString value)
+{
+    const bool needsQuotes = value.contains(',') || value.contains('"') ||
+                             value.contains('\r') || value.contains('\n');
+    value.replace('"', "\"\"");
+    return needsQuotes ? QString("\"") + value + "\"" : value;
 }
 
 QString RecordingFileNamer::ExpandFileName(const QString& outputType,

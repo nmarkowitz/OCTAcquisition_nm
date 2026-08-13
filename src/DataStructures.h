@@ -19,6 +19,7 @@ struct SettingsGeneral
 
     QString     datasetFolder;
     QString     fileNameTemplate; // Optional stem containing recording filename placeholders.
+    int         startChunk; // First positive integer substituted for `$chunk$` in a new session.
     int         tilesInTiling1; // Expected tile count before the first mosaic tiling ends.
     int         tilesInTiling2; // Independently configured tile count for the second mosaic tiling.
     QString     acquisitionLabels; // Semicolon-separated human labels substituted into `$acq$`.

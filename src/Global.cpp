@@ -53,6 +53,9 @@ void Global::Initialize()
     // Older installations have no naming keys; empty template preserves their legacy filenames.
     if (!mSettingsGeneral.contains("FileNameTemplate"))
         mSettingsGeneral["FileNameTemplate"] = "";
+    // Resume numbering defaults to the first chunk and clamps malformed persisted values.
+    mSettingsGeneral["StartChunk"] =
+        qMax(1, mSettingsGeneral.value("StartChunk", 1).toInt());
     // Migrate the previous single group size into both tilings so existing behavior is preserved.
     const int legacyTilesPerAcquisition = mSettingsGeneral.value("TilesPerAcquisition", 0).toInt();
     if (!mSettingsGeneral.contains("TilesInTiling1"))

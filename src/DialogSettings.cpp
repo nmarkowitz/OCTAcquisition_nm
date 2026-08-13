@@ -80,6 +80,7 @@ void DialogSettings::SetSettings(const QVariantMap &map)
     ui->lineEditDatasetFolder->setCursorPosition(ui->lineEditDatasetFolder->text().size());
     // Restore optional custom naming; absent keys from older settings retain legacy behavior.
     ui->lineEditFileNameTemplate->setText(map.value("FileNameTemplate").toString());
+    ui->spinBoxStartChunk->setValue(qMax(1, map.value("StartChunk", 1).toInt()));
     ui->spinBoxTilesInTiling1->setValue(map.value("TilesInTiling1", 0).toInt());
     ui->spinBoxTilesInTiling2->setValue(map.value("TilesInTiling2", 0).toInt());
     ui->lineEditAcquisitionLabels->setText(map.value("AcquisitionLabels").toString());
@@ -136,6 +137,7 @@ QVariantMap DialogSettings::GetSettings()
     QVariantMap map;
     map["DatasetFolder"] = ui->lineEditDatasetFolder->text().trimmed();
     map["FileNameTemplate"] = ui->lineEditFileNameTemplate->text().trimmed();
+    map["StartChunk"] = qMax(1, ui->spinBoxStartChunk->value());
     map["TilesInTiling1"] = ui->spinBoxTilesInTiling1->value();
     map["TilesInTiling2"] = ui->spinBoxTilesInTiling2->value();
     map["AcquisitionLabels"] = ui->lineEditAcquisitionLabels->text().trimmed();

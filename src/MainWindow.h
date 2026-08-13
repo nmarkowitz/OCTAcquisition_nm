@@ -15,6 +15,7 @@
 #include <QElapsedTimer>
 #include <QString>
 #include <QVariantList>
+#include <QVariantMap>
 // Declare processing-related data types used by MainWindow connections.
 #include "DataProcessor.h"
 #include "RecordingFileNamer.h"
@@ -136,7 +137,7 @@ protected slots:
     void ResetFileNumberCount()
     {
         m_nFileNumberCount = -1; // Sentinel causing the next recording to restart file numbering.
-        m_recordingFileNamer.StartSession(); // Restart custom `$chunk$` at one as well.
+        m_recordingFileNamer.StartSession(); // Restart `$chunk$` at the configured resume value.
     }
     void OnScanRequestedFromClient(bool b2ndAngle = false); // Starts a network-requested scan angle.
     void RepeatLastScan(); // Replays the most recently configured scan.
@@ -192,6 +193,7 @@ private:
     QString m_recordingManifestPath; // One stable JSON path shared by every file in a Record session.
     QString m_recordingSessionStartedUtc; // Preserved UTC timestamp for the current manual session.
     QVariantList m_recordingSessionUnits; // Per-tile/output entries accumulated into the one JSON.
+    QMap<QString, QVariantMap> m_pendingSpectralMappings; // Completion metadata keyed by spectral path.
 
     bool m_b3DFocusing; // True while the 3D focus-finding workflow is active.
     bool m_bAutoTransferData; // True when saved files should be sent automatically.

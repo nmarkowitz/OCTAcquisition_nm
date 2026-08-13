@@ -561,6 +561,39 @@ void MainWindow::OnViewPlane(QAction *act)
 /// @param filename Saved raw file path.
 void MainWindow::OnRawDataSaved(const QString &filename)
 {
+    // Compression may replace `.nii` with `.nii.gz`; use the original short NIfTI name as the CSV
+    // identity requested by downstream processing while timestamping the completed usable file.
+    QString mappingKey = QDir::cleanPath(QFileInfo(filename).absoluteFilePath());
+    if (mappingKey.endsWith(".nii.gz", Qt::CaseInsensitive))
+        mappingKey.chop(3);
+    mappingKey = mappingKey.toLower();
+
+    if (m_pendingSpectralMappings.contains(mappingKey))
+    {
+        const QVariantMap mapping = m_pendingSpectralMappings.take(mappingKey);
+        const QFileInfo completedFile(filename);
+        QDateTime creationTime = completedFile.birthTime();
+        // Some filesystems do not expose birth time; modification time is the closest durable value.
+        if (!creationTime.isValid())
+            creationTime = completedFile.lastModified();
+        if (!creationTime.isValid())
+            creationTime = QDateTime::currentDateTimeUtc();
+
+        QString mappingError;
+        if (!RecordingFileNamer::UpdateFileNameMapping(
+                completedFile.absolutePath(),
+                mapping["rawname"].toString(),
+                mapping["descname"].toString(),
+                creationTime.toUTC().toString(Qt::ISODateWithMs),
+                mapping["json"].toString(),
+                &mappingError))
+        {
+            qWarning() << mappingError;
+            m_dlgMessage->setText(mappingError);
+            m_dlgMessage->show();
+        }
+    }
+
     // Transfer only an existing file and only when policy or current connection requests it.
     if ( (m_bAutoTransferData || m_clientFileTransfer->IsConnected()) && QFile::exists(filename))
     {
@@ -843,9 +876,10 @@ void MainWindow::OnRecord(bool bManualStart)
     if (bManualStart)
     {
         m_bExternalTtlSessionActive = IsExternalTtlRecording();
-        // Snapshot naming settings and begin this manual Record session at chunk 0001.
+        // Snapshot naming settings and begin this manual Record session at its configured chunk.
         m_recordingFileNamer.Configure(
             Global::mSettingsGeneral["FileNameTemplate"].toString(),
+            Global::mSettingsGeneral.value("StartChunk", 1).toInt(),
             Global::mSettingsGeneral["TilesInTiling1"].toInt(),
             Global::mSettingsGeneral["TilesInTiling2"].toInt(),
             Global::mSettingsGeneral["AcquisitionLabels"].toString());
@@ -892,34 +926,11 @@ void MainWindow::OnRecord(bool bManualStart)
         nNum = -1;
         last_prefix = prefix;
     }
-    // Discover the newest existing `.nii`/`.raw` suffix when numbering has not been initialized.
+    // Use only short spectral outputs as the persistent sequence authority. This remains stable
+    // when timestamps change and recognizes compressed NIfTI plus packed-raw spectral files.
     if (nNum <0)
-    {
-        nNum = 0; // Default suffix base when the folder contains no recognized files.
-        QStringList filters; // File extensions considered while finding the latest suffix.
-        filters << "*.nii" << "*.raw";
-        QFileInfoList list = QDir(Global::mSettingsGeneral["DatasetFolder"].toString()).entryInfoList(filters, QDir::Files, QDir::Time); // Newest-first candidate files.
-        // Parse the most recent filename's underscore-separated numeric component.
-        if (list.size() > 0)
-        {
-            qDebug() << list[0].fileName();
-            bool ok; // Receives whether each candidate substring converted to an integer.
-            QStringList strg_list = list[0].baseName().split("_", Qt::SkipEmptyParts); // Name tokens.
-            int n; // Candidate parsed numeric suffix.
-            if (strg_list.size() > 1)
-            {
-                n = strg_list[1].toInt(&ok);
-                if (ok && n > 0)
-                    nNum = n;
-                else if (strg_list.size() > 2)
-                {
-                    n = strg_list[2].toInt(&ok);
-                    if (ok && n > 0)
-                        nNum = n;
-                }
-            }
-        }
-    }
+        nNum = RecordingFileNamer::FindLastSpectralNumber(
+            Global::mSettingsGeneral["DatasetFolder"].toString());
     nNum++; // Reserve the next suffix after the highest discovered/previous number.
     m_nFileNumberCount = nNum; // Persist suffix for the next automatically rearmed tile.
     last_save = QDateTime::currentMSecsSinceEpoch(); // Retain this session's start timestamp.
@@ -975,14 +986,12 @@ void MainWindow::OnRecord(bool bManualStart)
     if (m_client->IsConnected())
         fn_extra = m_client->property("filename_string").toString();
 
-    bool bKeepNum = true; // False for mosaic naming, which omits the local numeric suffix.
     // Normalize mosaic metadata to its first four underscore-separated fields.
     if (fn_extra.contains("mosaic_"))
     {
         QStringList strs = fn_extra.split("_", Qt::SkipEmptyParts); // Mosaic name components.
         if (strs.size() >= 4)
             fn_extra = strs.mid(0,4).join("_");
-        bKeepNum = false;
     }
 
     RecordingFileNames customNames; // Processed/raw names reserved together for this physical tile.
@@ -1002,32 +1011,32 @@ void MainWindow::OnRecord(bool bManualStart)
     // the complete run even when processed and spectral data are written by separate workers.
     QString processedOutputPath;
     QString spectralOutputPath;
+    QString spectralDescriptiveFileName;
     if (nDataFormat == SettingsGeneral::Processed ||
         nDataFormat == SettingsGeneral::SpectralAndProcessed)
     {
-        if (useCustomNames)
-            processedOutputPath = prefix + customNames.processedFileName;
-        else if (bKeepNum)
-            processedOutputPath = QString("%1%2processed_%3.nii")
-                                      .arg(prefix)
-                                      .arg(fn_extra.isEmpty() ? "" : fn_extra + "_")
-                                      .arg(nNum, 4, 10, QChar('0'));
-        else
-            processedOutputPath = QString("%1%2processed.nii")
-                                      .arg(prefix)
-                                      .arg(fn_extra.isEmpty() ? "" : fn_extra + "_");
+        // Keep the spectral stem visible in the reconstructed volume and every derivative made
+        // from it, while the `_processed` suffix prevents collision with the raw spectral NIfTI.
+        processedOutputPath = QString("%1spectral_%2_processed.nii")
+                                  .arg(prefix)
+                                  .arg(nNum, 4, 10, QChar('0'));
     }
     if (nDataFormat == SettingsGeneral::Spectral ||
         nDataFormat == SettingsGeneral::SpectralAndProcessed)
     {
-        if (useCustomNames)
-            spectralOutputPath = prefix + customNames.spectralFileName;
-        else
-            spectralOutputPath = QString("%1%2spectral_%3.%4")
-                                     .arg(prefix)
-                                     .arg(fn_extra.isEmpty() ? "" : fn_extra + "_")
-                                     .arg(nNum, 4, 10, QChar('0'))
-                                     .arg(map["Save12BitRaw"].toBool() ? "raw" : "nii");
+        spectralOutputPath = QString("%1spectral_%2.%3")
+                                 .arg(prefix)
+                                 .arg(nNum, 4, 10, QChar('0'))
+                                 .arg(map["Save12BitRaw"].toBool() ? "raw" : "nii");
+    }
+
+    // Retain the long logical name until the spectral recorder confirms that the file exists.
+    if (!spectralOutputPath.isEmpty())
+    {
+        const QString rawFileName = QFileInfo(spectralOutputPath).fileName();
+        spectralDescriptiveFileName = useCustomNames
+                                          ? customNames.descriptiveFileName
+                                          : rawFileName;
     }
 
     // Describe portable output names and storage types without retaining this workstation's
@@ -1166,6 +1175,19 @@ void MainWindow::OnRecord(bool bManualStart)
     }
     // Commit the in-memory session list only after the prospective JSON was safely replaced.
     m_recordingSessionUnits = prospectiveSessionUnits;
+
+    // Record the mapping only after raw-file completion, when its filesystem creation time exists.
+    // Processed files are intentionally absent because their shared spectral stem is sufficient.
+    if (!spectralOutputPath.isEmpty())
+    {
+        QVariantMap pendingMapping;
+        pendingMapping["rawname"] = QFileInfo(spectralOutputPath).fileName();
+        pendingMapping["descname"] = spectralDescriptiveFileName;
+        pendingMapping["json"] = QFileInfo(m_recordingManifestPath).fileName();
+        const QString mappingKey =
+            QDir::cleanPath(QFileInfo(spectralOutputPath).absoluteFilePath()).toLower();
+        m_pendingSpectralMappings[mappingKey] = pendingMapping;
+    }
 
     // Configure/start the processed recorder for processed-only or combined storage.
     if (nDataFormat == 0 || nDataFormat == 2)
