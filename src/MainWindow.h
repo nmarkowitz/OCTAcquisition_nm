@@ -98,11 +98,11 @@ public slots:
     void On2DMapsSaved(const QStringList& filenames); // Handles completed derived-map outputs.
     void OnRawDataSaved(const QString& filename); // Handles completed raw volume output.
     /// Routes a background-compression result through the existing processed/raw completion path.
-    /// @param filename Final `.nii.gz`, or retained `.nii` when compression failed.
+    /// @param filename Final acquisition-directory `.nii.gz` after successful publication.
     /// @param rawData True for spectral/raw output and false for processed output.
     void OnCompressedNiftiReady(const QString& filename, bool rawData);
     /// Displays a compression-only failure without cancelling acquisition or external-TTL rearm.
-    /// @param message Explanation from the background compressor; original `.nii` is retained.
+    /// @param message Explanation from the compressor; recovery `.nii` remains in `temp`.
     void OnCompressionError(const QString& message);
     void OnCheckboxShow1DView(bool bShow); // Shows or hides the 1D plot window.
     void OnCheckboxShowMapView(bool bShow); // Shows or hides the derived-map window.
@@ -137,7 +137,7 @@ protected slots:
     void ResetFileNumberCount()
     {
         m_nFileNumberCount = -1; // Sentinel causing the next recording to restart file numbering.
-        m_recordingFileNamer.StartSession(); // Restart `$chunk$` at the configured resume value.
+        m_recordingFileNamer.StartSession(); // Restart `{slice}` at the configured resume value.
     }
     void OnScanRequestedFromClient(bool b2ndAngle = false); // Starts a network-requested scan angle.
     void RepeatLastScan(); // Replays the most recently configured scan.
@@ -151,6 +151,18 @@ private:
 
     /// Starts the next tile only after both source cleanup and recorder completion.
     void TryRearmExternalTtlRecording();
+    /// Logs a completed data file, its creation time, and session JSON in filenames.csv.
+    void LogCompletedRecordingFile(const QString& filename);
+    /// Returns existing data filenames that the proposed manual Record session would reuse.
+    QStringList FindRecordingNameCollisions(const QString& datasetDirectory,
+                                            int storageFormat,
+                                            bool save12BitRaw,
+                                            bool compression,
+                                            const QString& remoteName,
+                                            qlonglong firstLegacyNumber,
+                                            int plannedUnits) const;
+    /// Shows all collision details in an always-visible scrollable text box.
+    void ShowRecordingNameCollisions(const QStringList& collisions);
 
     Ui::MainWindow *ui; // Owns all widgets generated from `MainWindow.ui`.
     PanelScanPattern* m_panelScanPattern; // Owned scan-pattern toolbox panel.
@@ -191,9 +203,8 @@ private:
     qlonglong m_nFileNumberCount; // Numeric suffix for successive tile/volume filenames.
     RecordingFileNamer m_recordingFileNamer; // Expands custom names and tracks tile groups per Record.
     QString m_recordingManifestPath; // One stable JSON path shared by every file in a Record session.
-    QString m_recordingSessionStartedUtc; // Preserved UTC timestamp for the current manual session.
-    QVariantList m_recordingSessionUnits; // Per-tile/output entries accumulated into the one JSON.
-    QMap<QString, QVariantMap> m_pendingSpectralMappings; // Completion metadata keyed by spectral path.
+    QVariantList m_recordingSessionUnits; // Per-tile settings retained while rewriting the one JSON.
+    QMap<QString, QVariantMap> m_pendingFileMappings; // CSV metadata keyed by original data path.
 
     bool m_b3DFocusing; // True while the 3D focus-finding workflow is active.
     bool m_bAutoTransferData; // True when saved files should be sent automatically.

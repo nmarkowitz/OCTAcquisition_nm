@@ -1,5 +1,5 @@
 /// @file RecordingFileNamer.cpp
-/// Implements descriptive naming, spectral sequence discovery, and the atomic filenames.csv map.
+/// Implements operator-specified naming, legacy sequence discovery, and the atomic filenames.csv log.
 #include "RecordingFileNamer.h"
 
 #include "DataStructures.h"
@@ -96,27 +96,19 @@ RecordingFileNames RecordingFileNamer::NextFileNames(int storageFormat,
     const bool writesSpectral =
         storageFormat == SettingsGeneral::Spectral ||
         storageFormat == SettingsGeneral::SpectralAndProcessed;
-    const bool writesBoth = writesProcessed && writesSpectral;
-
-    // Generate both names from the same counters; `$type$` or an automatic suffix separates them.
+    // Generate both names from the same counters. Validation requires {type} when both are saved.
     if (writesProcessed)
     {
         names.processedFileName = ExpandFileName(
             "processed", ".nii", remoteName, names.chunkNumber,
-            names.acquisitionLabel, writesBoth);
+            names.acquisitionLabel);
     }
     if (writesSpectral)
     {
         names.spectralFileName = ExpandFileName(
             "spectral", save12BitRaw ? ".raw" : ".nii", remoteName,
-            names.chunkNumber, names.acquisitionLabel, writesBoth);
+            names.chunkNumber, names.acquisitionLabel);
     }
-
-    // Preserve the former long OCT name as metadata rather than using it as an on-disk data name.
-    // `$type$` now expands to `oct`, matching the modality suffix used by descriptive examples.
-    names.descriptiveFileName = ExpandFileName(
-        "oct", writesSpectral && save12BitRaw ? ".raw" : ".nii", remoteName,
-        names.chunkNumber, names.acquisitionLabel, false);
 
     // Commit exactly one tile after every selected output has used the shared context.
     ++m_nextTileOrdinal;
@@ -124,6 +116,7 @@ RecordingFileNames RecordingFileNamer::NextFileNames(int storageFormat,
 }
 
 QString RecordingFileNamer::Validate(const QString& fileNameTemplate,
+                                     int storageFormat,
                                      int tilesInTilingOne,
                                      int tilesInTilingTwo,
                                      const QString& acquisitionLabels)
@@ -133,27 +126,57 @@ QString RecordingFileNamer::Validate(const QString& fileNameTemplate,
     if (trimmedTemplate.isEmpty())
         return QString();
 
+    if (trimmedTemplate.contains('$'))
+        return "Dollar-delimited placeholders are no longer supported. Use curly brackets, for example {slice:04d}.";
+
+    const QRegularExpression placeholderExpression(
+        "\\{([A-Za-z_][A-Za-z0-9_]*)(?::([^{}]+))?\\}");
+    QRegularExpressionMatchIterator matches = placeholderExpression.globalMatch(trimmedTemplate);
+    QSet<QString> placeholders;
+    while (matches.hasNext())
+    {
+        const QRegularExpressionMatch match = matches.next();
+        const QString variable = match.captured(1).toLower();
+        const QString format = match.captured(2);
+        if (variable != "slice" && variable != "chunk" && variable != "acq" &&
+            variable != "type" && variable != "remote")
+        {
+            return QString("Unsupported filename placeholder: %1").arg(match.captured(0));
+        }
+        if (!format.isEmpty())
+        {
+            if (variable != "slice" && variable != "chunk")
+                return QString("Only {slice} and {chunk} support numeric formatting: %1")
+                    .arg(match.captured(0));
+            const QRegularExpression numericFormat("^0([1-9][0-9]?)d$");
+            const QRegularExpressionMatch formatMatch = numericFormat.match(format);
+            if (!formatMatch.hasMatch() || formatMatch.captured(1).toInt() > 32)
+            {
+                return QString("Unsupported numeric format in %1. Use zero padding such as "
+                               "{slice:02d} (up to 32 digits).")
+                    .arg(match.captured(0));
+            }
+        }
+        placeholders.insert(variable);
+    }
+
+    QString literalText = trimmedTemplate;
+    literalText.remove(placeholderExpression);
+    if (literalText.contains('{') || literalText.contains('}'))
+        return "Every curly bracket must form a supported placeholder such as {slice:02d}.";
+
     // Every custom name must vary by tile to prevent repeated runs from overwriting one another.
-    if (!trimmedTemplate.contains("$chunk$"))
-        return "The file name template must contain $chunk$.";
+    if (!placeholders.contains("slice") && !placeholders.contains("chunk"))
+        return "The file name template must contain {slice} (or {chunk}).";
     // Tiling 2 cannot be positioned in the session unless the first tiling has a known boundary.
     if (tilesInTilingTwo > 0 && tilesInTilingOne <= 0)
         return "Set Tiles in Tiling 1 before configuring Tiles in Tiling 2.";
     // Restarting chunk values also requires a tiling component to keep later groups unique.
-    if (tilesInTilingOne > 0 && !trimmedTemplate.contains("$acq$"))
-        return "The template must contain $acq$ when a tiling tile count is configured.";
-
-    const QSet<QString> supportedPlaceholders =
-        QSet<QString>() << "$chunk$" << "$acq$" << "$type$" << "$remote$";
-    const QRegularExpression placeholderExpression("\\$[^$]+\\$");
-    QRegularExpressionMatchIterator matches = placeholderExpression.globalMatch(trimmedTemplate);
-    // Reject misspellings instead of silently leaving dollar-delimited text in every output name.
-    while (matches.hasNext())
-    {
-        const QString placeholder = matches.next().captured(0);
-        if (!supportedPlaceholders.contains(placeholder))
-            return QString("Unsupported filename placeholder: %1").arg(placeholder);
-    }
+    if (tilesInTilingOne > 0 && !placeholders.contains("acq"))
+        return "The template must contain {acq} when a tiling tile count is configured.";
+    if (storageFormat == SettingsGeneral::SpectralAndProcessed &&
+        !placeholders.contains("type"))
+        return "The template must contain {type} when both spectral and processed data are saved.";
 
     const QStringList labels = ParseAcquisitionLabels(acquisitionLabels);
     // Labels have no defined transition point when chunk grouping is disabled.
@@ -162,8 +185,8 @@ QString RecordingFileNamer::Validate(const QString& fileNameTemplate,
     if (labels.size() > 2)
         return "Enter at most two acquisition labels, one for each configured tiling.";
     // Supplying labels without using them is almost certainly an operator configuration mistake.
-    if (!labels.isEmpty() && !trimmedTemplate.contains("$acq$"))
-        return "The template must contain $acq$ when acquisition labels are provided.";
+    if (!labels.isEmpty() && !placeholders.contains("acq"))
+        return "The template must contain {acq} when acquisition labels are provided.";
 
     QSet<QString> uniqueLabels;
     // Duplicate labels would generate identical names after chunk restarts, so compare case-insensitively.
@@ -208,8 +231,7 @@ qlonglong RecordingFileNamer::FindLastSpectralNumber(const QString& datasetDirec
 }
 
 bool RecordingFileNamer::UpdateFileNameMapping(const QString& datasetDirectory,
-                                               const QString& rawFileName,
-                                               const QString& descriptiveFileName,
+                                               const QString& fileName,
                                                const QString& creationDateTime,
                                                const QString& jsonFileName,
                                                QString* error)
@@ -243,27 +265,38 @@ bool RecordingFileNamer::UpdateFileNameMapping(const QString& datasetDirectory,
         const QString existingHeader = existingRows.isEmpty()
                                            ? QString()
                                            : existingRows.first().trimmed();
-        const bool hasLegacyHeader =
-            existingHeader.compare("rawname,descname", Qt::CaseInsensitive) == 0;
-        const bool hasCurrentHeader =
-            existingHeader.compare("rawname,descname,datetime,json", Qt::CaseInsensitive) == 0;
-        if (!existingRows.isEmpty() && !hasLegacyHeader && !hasCurrentHeader)
+        const bool hasLegacyHeader = existingHeader.compare(
+            "rawname,descname", Qt::CaseInsensitive) == 0;
+        const bool hasMappingHeader = existingHeader.compare(
+            "rawname,descname,datetime,json", Qt::CaseInsensitive) == 0;
+        const bool hasCurrentHeader = existingHeader.compare(
+            "filename,datetime,json", Qt::CaseInsensitive) == 0;
+        if (!existingRows.isEmpty() && !hasLegacyHeader && !hasMappingHeader && !hasCurrentHeader)
         {
             if (error)
-                *error = QString("Filename mapping %1 does not have the required "
-                                 "rawname,descname,datetime,json header.")
+                *error = QString("Filename log %1 does not have a recognized header.")
                              .arg(csvFileName);
             return false;
         }
 
-        // Retain every other mapping, but replace the current raw name during a retry.
+        // Retain every other completed-file row, but replace the current name during a retry.
         for (int rowIndex = 1; rowIndex < existingRows.size(); ++rowIndex)
         {
             const QString row = existingRows[rowIndex].trimmed();
-            const QString existingRawName = row.section(',', 0, 0).trimmed();
-            if (existingRawName.compare(rawFileName, Qt::CaseInsensitive) != 0)
-                // Preserve legacy mappings while adding empty values for the two new columns.
-                retainedRows.append(hasLegacyHeader ? row + ",," : row);
+            const QString existingName = row.section(',', 0, 0).trimmed();
+            if (existingName.compare(fileName, Qt::CaseInsensitive) == 0)
+                continue;
+            if (hasCurrentHeader)
+                retainedRows.append(row);
+            else
+            {
+                // Migrate old mapping rows while keeping the real filename and available metadata.
+                const QString dateTime = hasMappingHeader
+                                             ? row.section(',', 2, 2).trimmed() : QString();
+                const QString json = hasMappingHeader
+                                         ? row.section(',', 3).trimmed() : QString();
+                retainedRows.append(existingName + "," + dateTime + "," + json);
+            }
         }
     }
 
@@ -277,11 +310,10 @@ bool RecordingFileNamer::UpdateFileNameMapping(const QString& datasetDirectory,
         return false;
     }
 
-    QByteArray output("rawname,descname,datetime,json\r\n");
+    QByteArray output("filename,datetime,json\r\n");
     foreach (const QString& row, retainedRows)
         output += row.toUtf8() + "\r\n";
-    output += EscapeCsvField(rawFileName).toUtf8() + "," +
-              EscapeCsvField(descriptiveFileName).toUtf8() + "," +
+    output += EscapeCsvField(fileName).toUtf8() + "," +
               EscapeCsvField(creationDateTime).toUtf8() + "," +
               EscapeCsvField(jsonFileName).toUtf8() + "\r\n";
 
@@ -343,22 +375,38 @@ QString RecordingFileNamer::ExpandFileName(const QString& outputType,
                                            const QString& extension,
                                            const QString& remoteName,
                                            int chunkNumber,
-                                           const QString& acquisitionLabel,
-                                           bool appendTypeWhenMissing) const
+                                           const QString& acquisitionLabel) const
 {
     QString expandedName = RemoveKnownExtension(m_fileNameTemplate); // User-controlled name stem.
-    const bool templateHasType = expandedName.contains("$type$");
-
-    // Use four digits for stable lexical ordering and direct correspondence with `chunk-0001`.
-    expandedName.replace("$chunk$", QString("%1").arg(chunkNumber, 4, 10, QChar('0')));
-    expandedName.replace("$acq$", acquisitionLabel);
-    expandedName.replace("$type$", outputType);
-    expandedName.replace("$remote$", remoteName);
+    const QRegularExpression placeholderExpression(
+        "\\{([A-Za-z_][A-Za-z0-9_]*)(?::([^{}]+))?\\}");
+    QRegularExpressionMatchIterator matches = placeholderExpression.globalMatch(expandedName);
+    QString formattedName;
+    int sourceOffset = 0;
+    while (matches.hasNext())
+    {
+        const QRegularExpressionMatch match = matches.next();
+        formattedName += expandedName.mid(sourceOffset, match.capturedStart() - sourceOffset);
+        const QString variable = match.captured(1).toLower();
+        const QString format = match.captured(2);
+        if (variable == "slice" || variable == "chunk")
+        {
+            const int width = format.isEmpty() ? 0 : format.mid(1, format.size() - 2).toInt();
+            formattedName += width > 0
+                                 ? QString("%1").arg(chunkNumber, width, 10, QChar('0'))
+                                 : QString::number(chunkNumber);
+        }
+        else if (variable == "acq")
+            formattedName += acquisitionLabel;
+        else if (variable == "type")
+            formattedName += outputType;
+        else if (variable == "remote")
+            formattedName += remoteName;
+        sourceOffset = match.capturedEnd();
+    }
+    formattedName += expandedName.mid(sourceOffset);
+    expandedName = formattedName;
     expandedName = SanitizeFileName(expandedName);
-
-    // Two NIfTI outputs need distinct stems even when the user's template omits `$type$`.
-    if (appendTypeWhenMissing && !templateHasType)
-        expandedName += "_" + outputType;
     // Validation normally prevents an empty result, but retain a deterministic defensive fallback.
     if (expandedName.isEmpty())
         expandedName = outputType + QString("_%1").arg(chunkNumber, 4, 10, QChar('0'));

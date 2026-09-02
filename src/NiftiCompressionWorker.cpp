@@ -12,36 +12,41 @@ NiftiCompressionWorker::NiftiCompressionWorker(QObject* parent) :
 {
 }
 
-void NiftiCompressionWorker::CompressFile(const QString& sourceFileName, bool rawData)
+void NiftiCompressionWorker::CompressFile(const QString& sourceFileName,
+                                          const QString& finalFileName,
+                                          bool rawData)
 {
     // Reject stale or incorrectly routed paths without touching any existing user file.
     if (!sourceFileName.endsWith(".nii", Qt::CaseInsensitive))
     {
         emit Error(QString("Compression skipped because the output is not a .nii file: %1")
                    .arg(sourceFileName));
-        emit FileReady(sourceFileName, rawData);
+        return;
+    }
+    if (!finalFileName.endsWith(".nii.gz", Qt::CaseInsensitive))
+    {
+        emit Error(QString("Compression skipped because the publication path is not a .nii.gz "
+                           "file: %1").arg(finalFileName));
         return;
     }
 
     QFile sourceFile(sourceFileName); // Sequential source stream for the finalized NIfTI bytes.
-    // A missing or unreadable source must remain a reported acquisition output rather than vanish.
+    // A missing or unreadable staged source is reported without publishing any temporary path.
     if (!sourceFile.open(QIODevice::ReadOnly))
     {
         emit Error(QString("Could not open NIfTI file for compression: %1 (%2)")
                    .arg(sourceFileName, sourceFile.errorString()));
-        emit FileReady(sourceFileName, rawData);
         return;
     }
 
-    const QString compressedFileName = sourceFileName + ".gz"; // Final operator-visible output.
-    const QString temporaryFileName = compressedFileName + ".part"; // Incomplete-output marker.
+    // Both intermediate files stay in the acquisition's `temp` directory.
+    const QString temporaryFileName = sourceFileName + ".gz.part";
     // Never overwrite a completed compressed tile or mix bytes with an abandoned partial stream.
-    if (QFile::exists(compressedFileName))
+    if (QFile::exists(finalFileName))
     {
         sourceFile.close();
         emit Error(QString("Could not compress %1 because %2 already exists.")
-                   .arg(sourceFileName, compressedFileName));
-        emit FileReady(sourceFileName, rawData);
+                   .arg(sourceFileName, finalFileName));
         return;
     }
     if (QFile::exists(temporaryFileName) && !QFile::remove(temporaryFileName))
@@ -49,7 +54,6 @@ void NiftiCompressionWorker::CompressFile(const QString& sourceFileName, bool ra
         sourceFile.close();
         emit Error(QString("Could not remove an incomplete compression file: %1")
                    .arg(temporaryFileName));
-        emit FileReady(sourceFileName, rawData);
         return;
     }
 
@@ -61,7 +65,6 @@ void NiftiCompressionWorker::CompressFile(const QString& sourceFileName, bool ra
         sourceFile.close();
         emit Error(QString("Could not create compressed NIfTI file: %1")
                    .arg(temporaryFileName));
-        emit FileReady(sourceFileName, rawData);
         return;
     }
 
@@ -108,17 +111,15 @@ void NiftiCompressionWorker::CompressFile(const QString& sourceFileName, bool ra
         QFile::remove(temporaryFileName);
         emit Error(QString("Could not compress %1: %2")
                    .arg(sourceFileName, compressionError));
-        emit FileReady(sourceFileName, rawData);
         return;
     }
 
-    // Rename within the destination directory so consumers never observe a partially written gzip.
-    if (!QFile::rename(temporaryFileName, compressedFileName))
+    // Same-volume rename publishes the completed gzip without exposing a partial destination file.
+    if (!QFile::rename(temporaryFileName, finalFileName))
     {
         QFile::remove(temporaryFileName);
         emit Error(QString("Could not finalize compressed NIfTI file: %1")
-                   .arg(compressedFileName));
-        emit FileReady(sourceFileName, rawData);
+                   .arg(finalFileName));
         return;
     }
 
@@ -126,7 +127,7 @@ void NiftiCompressionWorker::CompressFile(const QString& sourceFileName, bool ra
     if (!QFile::remove(sourceFileName))
     {
         emit Error(QString("Compressed %1 but could not remove the original file %2.")
-                   .arg(compressedFileName, sourceFileName));
+                   .arg(finalFileName, sourceFileName));
     }
-    emit FileReady(compressedFileName, rawData);
+    emit FileReady(finalFileName, rawData);
 }

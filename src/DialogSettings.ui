@@ -201,10 +201,10 @@
          </size>
         </property>
         <property name="toolTip">
-         <string>Optional descriptive OCT filename stored in filenames.csv. Use $chunk$ for the tile, $acq$ for an acquisition label, $type$ for oct, and $remote$ for the remote name. Data files retain spectral_####.nii and spectral_####_processed.nii-style names.</string>
+         <string>Optional filename template used directly for recorded data. Use {slice} (or {slice:02d} for zero padding), {acq}, {type}, and {remote}. When saving spectral and processed data together, include {type}.</string>
         </property>
         <property name="placeholderText">
-         <string>sub-MF283_sample-slice100_acq-$acq$_chunk-$chunk$_OCT</string>
+         <string>sub-MF283_sample-slice{slice:04d}_acq-{acq}_{type}_OCT</string>
         </property>
        </widget>
       </item>
@@ -218,7 +218,7 @@
       <item row="5" column="1" colspan="2">
        <widget class="QSpinBox" name="spinBoxStartChunk">
         <property name="toolTip">
-         <string>First value substituted for $chunk$ when a recording session starts. Use a value greater than 1 when resuming an interrupted acquisition.</string>
+         <string>First value substituted for {slice} or {chunk} when a recording session starts. Use a value greater than 1 when resuming an interrupted acquisition.</string>
         </property>
         <property name="minimum">
          <number>1</number>
@@ -241,7 +241,7 @@
       <item row="6" column="1" colspan="2">
        <widget class="QSpinBox" name="spinBoxTilesInTiling1">
         <property name="toolTip">
-         <string>After this many tiles, Tiling 2 starts with $chunk$ reset to 0001 and $acq$ advanced. Zero disables tiling boundaries.</string>
+         <string>After this many tiles, Tiling 2 starts with {slice} reset to 1 and {acq} advanced. Zero disables tiling boundaries.</string>
         </property>
         <property name="specialValueText">
          <string>No automatic reset</string>
@@ -281,7 +281,7 @@
       <item row="8" column="1" colspan="2">
        <widget class="QLineEdit" name="lineEditAcquisitionLabels">
         <property name="toolTip">
-         <string>Optional semicolon-separated labels used by $acq$, one label per acquisition group.</string>
+         <string>Optional semicolon-separated labels used by {acq}, one label per acquisition group.</string>
         </property>
         <property name="placeholderText">
          <string>normal0deg; normal90deg</string>
@@ -291,7 +291,7 @@
       <item row="9" column="0" colspan="3">
        <widget class="QLabel" name="labelFileNameTemplateHelp">
         <property name="text">
-         <string>Start Chunk controls the first $chunk$ value in a resumed recording. filenames.csv records each short spectral name, descriptive OCT name, file-creation timestamp, and recording-session JSON.</string>
+         <string>Start Chunk controls the first {slice} value in a resumed recording. filenames.csv records each created data filename, its creation timestamp, and the associated recording-session JSON.</string>
         </property>
         <property name="wordWrap">
          <bool>true</bool>

@@ -47,6 +47,11 @@
 #include "DataTransferClient.h"
 #include "NiftiCompressionWorker.h"
 #include <QFile>
+#include <QDialogButtonBox>
+#include <QLabel>
+#include <QPlainTextEdit>
+#include <QSet>
+#include <QVBoxLayout>
 
 /// Constructs the GUI and all long-lived worker-thread pipeline objects.
 /// @param parent Optional Qt owner widget.
@@ -175,6 +180,8 @@ MainWindow::MainWindow(QWidget *parent) :
     m_dataRecorder = new DataRecorder;
     m_dataRecorder->moveToThread(&m_threadDataRecorder);
     m_threadDataRecorder.start();
+    connect(m_dataRecorder, SIGNAL(Error(QString)), SLOT(OnError(QString)),
+            Qt::QueuedConnection);
     connect(m_dataRecorder, SIGNAL(Stopped()), SLOT(OnRecorderStopped()), Qt::QueuedConnection);
     connect(m_dataRecorder, SIGNAL(Processed3DDataSaved(QString)), SLOT(On3DDataSaved(QString)), Qt::QueuedConnection);
     connect(m_dataRecorder, SIGNAL(SurfaceFindingDataAvailable(const float*,int,int,int)), ui->widgetView,
@@ -185,6 +192,8 @@ MainWindow::MainWindow(QWidget *parent) :
     m_rawdataRecorder = new DataRecorder;
     m_rawdataRecorder->moveToThread(&m_threadRawDataRecorder);
     m_threadRawDataRecorder.start();
+    connect(m_rawdataRecorder, SIGNAL(Error(QString)), SLOT(OnError(QString)),
+            Qt::QueuedConnection);
     connect(m_rawdataRecorder, SIGNAL(Stopped()), SLOT(OnRecorderStopped()), Qt::QueuedConnection);
     connect(m_rawdataRecorder, SIGNAL(RawDataSaved(QString)), SLOT(OnRawDataSaved(QString)), Qt::QueuedConnection);
 
@@ -194,10 +203,10 @@ MainWindow::MainWindow(QWidget *parent) :
     // Delete the worker in its own affinity context when the compression event loop finishes.
     connect(&m_threadNiftiCompression, SIGNAL(finished()),
             m_niftiCompressionWorker, SLOT(deleteLater()));
-    connect(m_dataRecorder, SIGNAL(NiftiFileReadyForCompression(QString,bool)),
-            m_niftiCompressionWorker, SLOT(CompressFile(QString,bool)), Qt::QueuedConnection);
-    connect(m_rawdataRecorder, SIGNAL(NiftiFileReadyForCompression(QString,bool)),
-            m_niftiCompressionWorker, SLOT(CompressFile(QString,bool)), Qt::QueuedConnection);
+    connect(m_dataRecorder, SIGNAL(NiftiFileReadyForCompression(QString,QString,bool)),
+            m_niftiCompressionWorker, SLOT(CompressFile(QString,QString,bool)), Qt::QueuedConnection);
+    connect(m_rawdataRecorder, SIGNAL(NiftiFileReadyForCompression(QString,QString,bool)),
+            m_niftiCompressionWorker, SLOT(CompressFile(QString,QString,bool)), Qt::QueuedConnection);
     connect(m_niftiCompressionWorker, SIGNAL(FileReady(QString,bool)),
             SLOT(OnCompressedNiftiReady(QString,bool)), Qt::QueuedConnection);
     connect(m_niftiCompressionWorker, SIGNAL(Error(QString)),
@@ -296,7 +305,7 @@ MainWindow::~MainWindow()
     m_threadDataSource.quit();
     m_threadVolumeReader.quit();
     m_threadFileTransfer.quit();
-    // Let an active gzip call return; unstarted requests leave their original `.nii` files intact.
+    // Let an active gzip call return; unstarted requests leave staged `.nii` files in `temp`.
     m_threadNiftiCompression.quit();
     // Join every worker so no queued callback can access MainWindow during destruction.
     m_threadDataRecorder.wait();
@@ -561,16 +570,33 @@ void MainWindow::OnViewPlane(QAction *act)
 /// @param filename Saved raw file path.
 void MainWindow::OnRawDataSaved(const QString &filename)
 {
-    // Compression may replace `.nii` with `.nii.gz`; use the original short NIfTI name as the CSV
-    // identity requested by downstream processing while timestamping the completed usable file.
+    LogCompletedRecordingFile(filename);
+
+    // Transfer only an existing file and only when policy or current connection requests it.
+    if ( (m_bAutoTransferData || m_clientFileTransfer->IsConnected()) && QFile::exists(filename))
+    {
+        m_clientFileTransfer->SendFiles(QStringList(filename));
+        if (!m_clientFileTransfer->IsConnected() && !m_clientFileTransfer->IsReconnecting())
+        {
+            m_clientFileTransfer->Connect();
+        }
+    }
+}
+
+void MainWindow::LogCompletedRecordingFile(const QString& filename)
+{
+    if (!QFileInfo(filename).exists())
+        return;
+
+    // Compression replaces `.nii` with `.nii.gz`; normalize it back to the reserved source path.
     QString mappingKey = QDir::cleanPath(QFileInfo(filename).absoluteFilePath());
     if (mappingKey.endsWith(".nii.gz", Qt::CaseInsensitive))
         mappingKey.chop(3);
     mappingKey = mappingKey.toLower();
 
-    if (m_pendingSpectralMappings.contains(mappingKey))
+    if (m_pendingFileMappings.contains(mappingKey))
     {
-        const QVariantMap mapping = m_pendingSpectralMappings.take(mappingKey);
+        const QVariantMap mapping = m_pendingFileMappings.take(mappingKey);
         const QFileInfo completedFile(filename);
         QDateTime creationTime = completedFile.birthTime();
         // Some filesystems do not expose birth time; modification time is the closest durable value.
@@ -582,8 +608,7 @@ void MainWindow::OnRawDataSaved(const QString &filename)
         QString mappingError;
         if (!RecordingFileNamer::UpdateFileNameMapping(
                 completedFile.absolutePath(),
-                mapping["rawname"].toString(),
-                mapping["descname"].toString(),
+                completedFile.fileName(),
                 creationTime.toUTC().toString(Qt::ISODateWithMs),
                 mapping["json"].toString(),
                 &mappingError))
@@ -591,16 +616,6 @@ void MainWindow::OnRawDataSaved(const QString &filename)
             qWarning() << mappingError;
             m_dlgMessage->setText(mappingError);
             m_dlgMessage->show();
-        }
-    }
-
-    // Transfer only an existing file and only when policy or current connection requests it.
-    if ( (m_bAutoTransferData || m_clientFileTransfer->IsConnected()) && QFile::exists(filename))
-    {
-        m_clientFileTransfer->SendFiles(QStringList(filename));
-        if (!m_clientFileTransfer->IsConnected() && !m_clientFileTransfer->IsReconnecting())
-        {
-            m_clientFileTransfer->Connect();
         }
     }
 }
@@ -626,6 +641,8 @@ void MainWindow::OnCompressionError(const QString& message)
 /// @param filename Saved processed NIfTI path.
 void MainWindow::On3DDataSaved(const QString &filename)
 {
+    LogCompletedRecordingFile(filename);
+
     // Load volume metadata before enabling 3D slice controls.
     if (m_volumeReader->Open(qPrintable(filename)))
     {
@@ -650,6 +667,18 @@ void MainWindow::On3DDataSaved(const QString &filename)
 void MainWindow::On2DMapsSaved(const QStringList &filenames_in)
 {
     QStringList filenames = filenames_in; // Mutable copy retained for legacy filtering logic.
+    // MapProcessor outputs are recording files too, so give each one its own CSV row.
+    foreach (const QString& fileName, filenames)
+    {
+        if (m_recordingManifestPath.isEmpty() || !QFileInfo(fileName).exists())
+            continue;
+        QVariantMap pendingMapping;
+        pendingMapping["json"] = QFileInfo(m_recordingManifestPath).fileName();
+        const QString mappingKey =
+            QDir::cleanPath(QFileInfo(fileName).absoluteFilePath()).toLower();
+        m_pendingFileMappings[mappingKey] = pendingMapping;
+        LogCompletedRecordingFile(fileName);
+    }
     QString fn; // Average-intensity-projection path selected for primary map loading.
     QString fn2; // Maximum-intensity-projection companion path.
     // Identify map roles from filename suffixes.
@@ -809,6 +838,8 @@ void MainWindow::DoScan(int nProcessMode, bool autoRecordToCache)
         map["Save2DMapOnly"] = false;
     //    map["Filename"] = QStandardPaths::locate(QStandardPaths::TempLocation, "", QStandardPaths::LocateDirectory) + "oct_temp3d.nii";
         map["Filename"] = "E://oct_temp3d.nii";
+        map["OverwriteOutput"] = true; // Internal focus cache may replace its previous transaction.
+        map["Compression"] = false; // The focus workflow requires this exact uncompressed cache.
         map["DualSource"] = m_dataSource->IsDualSourceOn();
         map["OutputCombinedOnly"] = m_dataSource->GetOutputCombinedOnly();
         map["SecondCamera"] = m_dataSource->IsSourceOn(1);
@@ -829,6 +860,181 @@ void MainWindow::DoScan(int nProcessMode, bool autoRecordToCache)
     m_bScanning = true; // Prevent duplicate scan startup until source Stopped resets this flag.
 }
 
+QStringList MainWindow::FindRecordingNameCollisions(const QString& datasetDirectory,
+                                                    int storageFormat,
+                                                    bool save12BitRaw,
+                                                    bool compression,
+                                                    const QString& remoteName,
+                                                    qlonglong firstLegacyNumber,
+                                                    int plannedUnits) const
+{
+    const QDir directory(datasetDirectory);
+    if (!directory.exists())
+        return QStringList();
+
+    QMap<QString, QString> existingNames;
+    foreach (const QString& name, directory.entryList(QDir::Files | QDir::NoDotAndDotDot))
+        existingNames[name.toLower()] = name;
+    const QDir stagingDirectory(directory.filePath("temp"));
+    foreach (const QString& name,
+             stagingDirectory.entryList(QDir::Files | QDir::NoDotAndDotDot))
+    {
+        const QString relativeName = "temp/" + name;
+        existingNames[relativeName.toLower()] = relativeName;
+    }
+
+    QSet<QString> collisions;
+    RecordingFileNamer previewNamer = m_recordingFileNamer;
+    const bool useCustomNames = previewNamer.IsEnabled();
+    for (int unit = 0; unit < qMax(1, plannedUnits); ++unit)
+    {
+        QStringList proposedNames;
+        QString processedName;
+        if (useCustomNames)
+        {
+            const RecordingFileNames names = previewNamer.NextFileNames(
+                storageFormat, save12BitRaw, remoteName);
+            if (!names.processedFileName.isEmpty())
+                processedName = names.processedFileName;
+            if (!names.spectralFileName.isEmpty())
+                proposedNames.append(names.spectralFileName);
+        }
+        else
+        {
+            const qlonglong number = firstLegacyNumber + unit;
+            if (storageFormat == SettingsGeneral::Processed ||
+                storageFormat == SettingsGeneral::SpectralAndProcessed)
+            {
+                processedName =
+                    QString("spectral_%1_processed.nii").arg(number, 4, 10, QChar('0'));
+            }
+            if (storageFormat == SettingsGeneral::Spectral ||
+                storageFormat == SettingsGeneral::SpectralAndProcessed)
+            {
+                proposedNames.append(QString("spectral_%1.%2")
+                                         .arg(number, 4, 10, QChar('0'))
+                                         .arg(save12BitRaw ? "raw" : "nii"));
+            }
+        }
+
+        if (!processedName.isEmpty())
+        {
+            const bool is3D = Global::ptr()->GetScanMode() == Global::Mode3D;
+            const bool mapOnly = is3D &&
+                (Global::mSettingsGeneral["Save2DMapOnly"].toBool() ||
+                 Global::mSettingsGeneral["SaveCroppedVolume"].toBool() ||
+                 Global::mSettingsGeneral["SaveCroppedVolumeFocus"].toBool() ||
+                 Global::mSettingsGeneral["SaveCroppedVolumeFixed"].toBool());
+            if (!mapOnly)
+                proposedNames.append(processedName);
+            if (is3D)
+            {
+                QString derivative = processedName;
+                proposedNames.append(derivative.replace(".nii", "_aip.nii"));
+                derivative = processedName;
+                proposedNames.append(derivative.replace(".nii", "_mip.nii"));
+                if (m_dataSource->IsDualSourceOn())
+                {
+                    derivative = processedName;
+                    proposedNames.append(derivative.replace(".nii", "_retardance.nii"));
+                    derivative = processedName;
+                    proposedNames.append(derivative.replace(".nii", "_orientation.nii"));
+                }
+                if (Global::mSettingsGeneral["SaveSurfaceFinding"].toBool())
+                {
+                    derivative = processedName;
+                    proposedNames.append(derivative.replace(".nii", "_surface_finding.nii"));
+                }
+                if (Global::mSettingsGeneral["SaveMultiLayerMaps"].toBool())
+                {
+                    const int layerCount = Global::mSettingsGeneral["FocusLayerCount"].toInt();
+                    derivative = processedName;
+                    proposedNames.append(derivative.replace(
+                        ".nii", QString("_aip%1.nii").arg(layerCount)));
+                    if (Global::mSettingsGeneral["FocusLayerDepth"].toInt() > 1)
+                    {
+                        derivative = processedName;
+                        proposedNames.append(derivative.replace(
+                            ".nii", QString("_mip%1.nii").arg(layerCount)));
+                    }
+                }
+                if (Global::mSettingsGeneral["SaveCroppedVolume"].toBool())
+                {
+                    derivative = processedName;
+                    proposedNames.append(derivative.replace(".nii", "_cropped.nii"));
+                }
+                if (Global::mSettingsGeneral["SaveCroppedVolumeFocus"].toBool())
+                {
+                    derivative = processedName;
+                    proposedNames.append(derivative.replace(".nii", "_cropped_focus.nii"));
+                }
+                else if (Global::mSettingsGeneral["SaveCroppedVolumeFixed"].toBool())
+                {
+                    derivative = processedName;
+                    proposedNames.append(derivative.replace(".nii", "_cropped_fixed.nii"));
+                }
+            }
+        }
+
+        foreach (const QString& proposedName, proposedNames)
+        {
+            QStringList namesToCheck(proposedName);
+            if (proposedName.endsWith(".nii", Qt::CaseInsensitive))
+            {
+                if (compression)
+                {
+                    namesToCheck.append("temp/" + proposedName);
+                    namesToCheck.append("temp/" + proposedName + ".gz.part");
+                    namesToCheck.append(proposedName + ".gz");
+                }
+                else
+                {
+                    namesToCheck.append("temp/" + proposedName);
+                }
+            }
+            foreach (const QString& nameToCheck, namesToCheck)
+            {
+                const QString key = nameToCheck.toLower();
+                if (existingNames.contains(key))
+                    collisions.insert(existingNames.value(key));
+            }
+        }
+    }
+
+    QStringList result = collisions.values();
+    result.sort(Qt::CaseInsensitive);
+    return result;
+}
+
+void MainWindow::ShowRecordingNameCollisions(const QStringList& collisions)
+{
+    QDialog dialog(this);
+    dialog.setWindowTitle("Recording File Names Already Exist");
+    QVBoxLayout* layout = new QVBoxLayout(&dialog);
+    const bool overLimit = collisions.size() > 50;
+    const QString summary = overLimit
+        ? "Recording was not started because more than 50 files have the same names as files that would be created. Only the first 50 are shown."
+        : QString("Recording was not started because %1 file%2 %3 the same name as %4 that would be created.")
+              .arg(collisions.size())
+              .arg(collisions.size() == 1 ? "" : "s")
+              .arg(collisions.size() == 1 ? "has" : "have")
+              .arg(collisions.size() == 1 ? "a file" : "files");
+    QLabel* label = new QLabel(summary, &dialog);
+    label->setWordWrap(true);
+    layout->addWidget(label);
+
+    QPlainTextEdit* details = new QPlainTextEdit(&dialog);
+    details->setReadOnly(true);
+    details->setPlainText(collisions.mid(0, 50).join("\n"));
+    details->setMinimumSize(620, 260);
+    layout->addWidget(details);
+
+    QDialogButtonBox* buttons = new QDialogButtonBox(QDialogButtonBox::Ok, &dialog);
+    connect(buttons, SIGNAL(accepted()), &dialog, SLOT(accept()));
+    layout->addWidget(buttons);
+    dialog.exec();
+}
+
 /// Opens selected processed/raw files and starts or joins one acquisition session.
 /// @param bManualStart True for user/client Record; false when TTL/volume logic rearms automatically.
 void MainWindow::OnRecord(bool bManualStart)
@@ -840,6 +1046,7 @@ void MainWindow::OnRecord(bool bManualStart)
     {
         const QString namingError = RecordingFileNamer::Validate(
             Global::mSettingsGeneral["FileNameTemplate"].toString(),
+            Global::mSettingsGeneral["StorageFormat"].toInt(),
             Global::mSettingsGeneral["TilesInTiling1"].toInt(),
             Global::mSettingsGeneral["TilesInTiling2"].toInt(),
             Global::mSettingsGeneral["AcquisitionLabels"].toString());
@@ -888,8 +1095,6 @@ void MainWindow::OnRecord(bool bManualStart)
         // entries to this same in-memory list and atomically rewrite the same JSON path.
         m_recordingManifestPath.clear();
         m_recordingSessionUnits.clear();
-        m_recordingSessionStartedUtc =
-            QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
         // Ensure the source's internal trigger gate is open for the first tile.
         if (m_bExternalTtlSessionActive)
             m_dataSource->SetExternalTriggerEnabled(true);
@@ -994,6 +1199,43 @@ void MainWindow::OnRecord(bool bManualStart)
             fn_extra = strs.mid(0,4).join("_");
     }
 
+    if (bManualStart)
+    {
+        int plannedUnits = 1;
+        if ((m_bExternalTtlSessionActive || nScanMode == Global::Mode3D) &&
+            Global::mSettingsRecording["StopRecordingByVolume"].toBool())
+        {
+            plannedUnits = qMax(1, Global::mSettingsRecording["NumberOfVolumes"].toInt());
+        }
+        else if (m_bExternalTtlSessionActive)
+        {
+            const int configuredTiles =
+                Global::mSettingsGeneral["TilesInTiling1"].toInt() +
+                Global::mSettingsGeneral["TilesInTiling2"].toInt();
+            if (configuredTiles > 0)
+                plannedUnits = configuredTiles;
+        }
+
+        const QStringList collisions = FindRecordingNameCollisions(
+            Global::mSettingsGeneral["DatasetFolder"].toString(),
+            nDataFormat,
+            map["Save12BitRaw"].toBool(),
+            map["Compression"].toBool(),
+            fn_extra,
+            nNum,
+            plannedUnits);
+        if (!collisions.isEmpty())
+        {
+            // Leave the acquisition idle and allow the corrected template to reuse this number.
+            m_nFileNumberCount = nNum - 1;
+            m_dataSource->SetRecording(false);
+            ui->widgetView->setProperty("IsRecording", false);
+            m_bExternalTtlSessionActive = false;
+            ShowRecordingNameCollisions(collisions);
+            return;
+        }
+    }
+
     RecordingFileNames customNames; // Processed/raw names reserved together for this physical tile.
     const bool useCustomNames = m_recordingFileNamer.IsEnabled();
     if (useCustomNames)
@@ -1007,91 +1249,32 @@ void MainWindow::OnRecord(bool bManualStart)
                  << customNames.acquisitionLabel << "chunk" << customNames.chunkNumber;
     }
 
-    // Resolve every output path before starting either recorder. One manifest can therefore name
-    // the complete run even when processed and spectral data are written by separate workers.
+    // Resolve every output path before starting either recorder. The first selected output fixes
+    // the directory and stable filename for the run's single compact manifest.
     QString processedOutputPath;
     QString spectralOutputPath;
-    QString spectralDescriptiveFileName;
     if (nDataFormat == SettingsGeneral::Processed ||
         nDataFormat == SettingsGeneral::SpectralAndProcessed)
     {
-        // Keep the spectral stem visible in the reconstructed volume and every derivative made
-        // from it, while the `_processed` suffix prevents collision with the raw spectral NIfTI.
-        processedOutputPath = QString("%1spectral_%2_processed.nii")
-                                  .arg(prefix)
-                                  .arg(nNum, 4, 10, QChar('0'));
+        processedOutputPath = useCustomNames
+                                  ? prefix + customNames.processedFileName
+                                  : QString("%1spectral_%2_processed.nii")
+                                        .arg(prefix)
+                                        .arg(nNum, 4, 10, QChar('0'));
     }
     if (nDataFormat == SettingsGeneral::Spectral ||
         nDataFormat == SettingsGeneral::SpectralAndProcessed)
     {
-        spectralOutputPath = QString("%1spectral_%2.%3")
-                                 .arg(prefix)
-                                 .arg(nNum, 4, 10, QChar('0'))
-                                 .arg(map["Save12BitRaw"].toBool() ? "raw" : "nii");
+        spectralOutputPath = useCustomNames
+                                 ? prefix + customNames.spectralFileName
+                                 : QString("%1spectral_%2.%3")
+                                       .arg(prefix)
+                                       .arg(nNum, 4, 10, QChar('0'))
+                                       .arg(map["Save12BitRaw"].toBool() ? "raw" : "nii");
     }
 
-    // Retain the long logical name until the spectral recorder confirms that the file exists.
-    if (!spectralOutputPath.isEmpty())
-    {
-        const QString rawFileName = QFileInfo(spectralOutputPath).fileName();
-        spectralDescriptiveFileName = useCustomNames
-                                          ? customNames.descriptiveFileName
-                                          : rawFileName;
-    }
-
-    // Describe portable output names and storage types without retaining this workstation's
-    // absolute dataset path in the reconstruction document.
-    QVariantList manifestOutputs;
-    if (!processedOutputPath.isEmpty())
-    {
-        QVariantMap output;
-        output["role"] = "processed";
-        output["file_name"] = QFileInfo(processedOutputPath).fileName();
-        output["container"] = "NIfTI-1 single file";
-        output["sample_type"] = "float32";
-        output["compression_after_close"] = map["Compression"].toBool();
-        manifestOutputs.append(output);
-    }
-    if (!spectralOutputPath.isEmpty())
-    {
-        QVariantMap output;
-        output["role"] = "spectral";
-        output["file_name"] = QFileInfo(spectralOutputPath).fileName();
-        output["container"] = map["Save12BitRaw"].toBool()
-                                  ? "headerless packed 12-bit raw"
-                                  : "NIfTI-1 single file";
-        output["sample_type"] = map["Save12BitRaw"].toBool()
-                                    ? "packed_uint12" : "uint16";
-        if (map["Save12BitRaw"].toBool())
-        {
-            output["packing"] = "little-endian groups of two samples in three bytes: sample0 in bits 0-11, sample1 in bits 12-23";
-            output["bytes_per_two_samples"] = 3;
-        }
-        output["compression_after_close"] =
-            map["Compression"].toBool() && !map["Save12BitRaw"].toBool();
-        manifestOutputs.append(output);
-    }
-
-    // Preserve both the original panel ownership and the final flattened values used for this run.
-    QVariantMap groupedSettings;
-    groupedSettings["general"] = Global::mSettingsGeneral;
-    groupedSettings["scan_pattern"] = Global::mSettingsScanPattern;
-    groupedSettings["averaging"] = Global::mSettingsAveraging;
-    groupedSettings["processing"] = Global::mSettingsProcessing;
-    groupedSettings["recording"] = Global::mSettingsRecording;
-    groupedSettings["focus_depth"] = Global::mSettingsFocusDepth;
-
-    // The source panel is not backed by one of Global's settings maps, so capture its
-    // acquisition-relevant state explicitly alongside the other panel-owned settings.
-    QVariantMap dataSourceSettings;
-    dataSourceSettings["source_name"] = m_panelDataSource->GetCurrentSource();
-    dataSourceSettings["external_trigger_enabled"] = m_dataSource->GetExternalTrigger();
-    dataSourceSettings["primary_source_enabled"] = m_dataSource->IsSourceOn(0);
-    dataSourceSettings["secondary_source_enabled"] = m_dataSource->IsSourceOn(1);
-    dataSourceSettings["combined_source_output_only"] =
-        m_dataSource->GetOutputCombinedOnly();
-    groupedSettings["data_source"] = dataSourceSettings;
-
+    // Retain one flattened settings snapshot internally. The JSON writer selects only the compact
+    // geometry and en-face fields needed for reconstruction rather than serializing this map.
     QVariantMap effectiveSettings = map;
     effectiveSettings.unite(Global::mSettingsProcessing);
     effectiveSettings.unite(Global::mSettingsFocusDepth);
@@ -1110,7 +1293,6 @@ void MainWindow::OnRecord(bool bManualStart)
          qobject_cast<DualCameraMonkey*>(m_dataSource) ||
          qobject_cast<SweptSourceDigitizer*>(m_dataSource)) ? 1 : 0;
 
-    const QVariantMap objective = Global::mObjectives.value(objectiveIndex).toMap();
     const QString primaryOutputPath = !processedOutputPath.isEmpty()
                                           ? processedOutputPath : spectralOutputPath;
     const QFileInfo primaryOutputInfo(primaryOutputPath);
@@ -1118,11 +1300,6 @@ void MainWindow::OnRecord(bool bManualStart)
     // though their NIfTI/raw filenames advance to new chunks or tile numbers.
     if (m_recordingManifestPath.isEmpty())
     {
-        if (m_recordingSessionStartedUtc.isEmpty())
-        {
-            m_recordingSessionStartedUtc =
-                QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
-        }
         const QString portableSessionTimestamp =
             QDateTime::currentDateTimeUtc().toString("yyyyMMdd'T'HHmmsszzz'Z'");
         m_recordingManifestPath = primaryOutputInfo.absolutePath() +
@@ -1130,18 +1307,7 @@ void MainWindow::OnRecord(bool bManualStart)
     }
 
     QVariantMap recordingUnit;
-    recordingUnit["recording_unit_number"] = m_recordingSessionUnits.size() + 1;
-    recordingUnit["started_utc"] =
-        QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
-    recordingUnit["automatic_session_continuation"] = !bManualStart;
-    recordingUnit["output_files"] = manifestOutputs;
     recordingUnit["effective_settings"] = effectiveSettings;
-    if (useCustomNames)
-    {
-        recordingUnit["acquisition_number"] = customNames.acquisitionNumber;
-        recordingUnit["acquisition_label"] = customNames.acquisitionLabel;
-        recordingUnit["chunk_number"] = customNames.chunkNumber;
-    }
     QVariantList prospectiveSessionUnits = m_recordingSessionUnits;
     prospectiveSessionUnits.append(recordingUnit);
 
@@ -1157,11 +1323,7 @@ void MainWindow::OnRecord(bool bManualStart)
     if (!stateCaptured ||
         !ScanMetadataWriter::Write(m_recordingManifestPath,
                                    nScanMode,
-                                   m_recordingSessionStartedUtc,
-                                   groupedSettings,
                                    liveProcessingState,
-                                   objective,
-                                   Global::mConfigPath,
                                    prospectiveSessionUnits,
                                    &manifestError))
     {
@@ -1176,17 +1338,22 @@ void MainWindow::OnRecord(bool bManualStart)
     // Commit the in-memory session list only after the prospective JSON was safely replaced.
     m_recordingSessionUnits = prospectiveSessionUnits;
 
-    // Record the mapping only after raw-file completion, when its filesystem creation time exists.
-    // Processed files are intentionally absent because their shared spectral stem is sufficient.
-    if (!spectralOutputPath.isEmpty())
+    // Log each selected output only after completion, when its filesystem creation time exists.
+    const QStringList outputPaths = QStringList()
+        << processedOutputPath << spectralOutputPath;
+    foreach (const QString& outputPath, outputPaths)
     {
+        if (outputPath.isEmpty())
+            continue;
         QVariantMap pendingMapping;
-        pendingMapping["rawname"] = QFileInfo(spectralOutputPath).fileName();
-        pendingMapping["descname"] = spectralDescriptiveFileName;
         pendingMapping["json"] = QFileInfo(m_recordingManifestPath).fileName();
+        pendingMapping["log_on_recorder_stop"] =
+            outputPath == processedOutputPath &&
+            nScanMode != Global::Mode3D &&
+            !map["Compression"].toBool();
         const QString mappingKey =
-            QDir::cleanPath(QFileInfo(spectralOutputPath).absoluteFilePath()).toLower();
-        m_pendingSpectralMappings[mappingKey] = pendingMapping;
+            QDir::cleanPath(QFileInfo(outputPath).absoluteFilePath()).toLower();
+        m_pendingFileMappings[mappingKey] = pendingMapping;
     }
 
     // Configure/start the processed recorder for processed-only or combined storage.
@@ -1436,6 +1603,10 @@ bool MainWindow::UpdateScanInfo(const QVariantMap& info_in)
 void MainWindow::OnError(const QString &msg)
 {
     const bool cancelExternalSource = m_bExternalTtlSessionActive; // Snapshot before clearing session.
+    // Always close active recorders on source/processing failures. Otherwise an eagerly/lazily
+    // opened working file can retain its handle and never reach finalization or cleanup.
+    if (m_bRecording || m_dataRecorder->IsRecording() || m_rawdataRecorder->IsRecording())
+        StopRecorder(false);
     // Prevent future barrier/rearm callbacks from continuing the failed external session.
     m_bExternalTtlSessionActive = false;
     m_bExternalTtlSourceStopped = false;
@@ -1501,6 +1672,17 @@ void MainWindow::OnRecorderStopped()
     // Wait until both recorder objects report they are no longer accepting frames.
     if (!m_dataRecorder->IsRecording() && !m_rawdataRecorder->IsRecording())
     {
+        // Non-3D uncompressed processed output has no specialized saved-file signal.
+        const QStringList pendingKeys = m_pendingFileMappings.keys();
+        foreach (const QString& pendingKey, pendingKeys)
+        {
+            if (m_pendingFileMappings.value(pendingKey)
+                    .value("log_on_recorder_stop").toBool())
+            {
+                LogCompletedRecordingFile(pendingKey);
+            }
+        }
+
         // Disconnect deliveries and close both writers after the last recorder finishes.
         StopRecorder(false);
 

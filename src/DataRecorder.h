@@ -53,16 +53,19 @@ signals:
     void Stopped();
     void Processed3DDataSaved(const QString& filename); // Publishes the completed processed volume path.
     void RawDataSaved(const QString& filename); // Publishes the completed raw volume path.
-    /// Sends a closed main NIfTI file to the independent compression worker when enabled.
-    /// @param filename Absolute finalized `.nii` path that is no longer owned by this recorder.
+    /// Sends a closed staged NIfTI file to the independent compression worker when enabled.
+    /// @param sourceFilename Absolute `temp/*.nii` path no longer owned by this recorder.
+    /// @param finalFilename Absolute acquisition-directory `.nii.gz` publication path.
     /// @param rawData True for spectral/raw NIfTI and false for processed NIfTI.
-    void NiftiFileReadyForCompression(const QString& filename, bool rawData);
+    void NiftiFileReadyForCompression(const QString& sourceFilename,
+                                      const QString& finalFilename,
+                                      bool rawData);
     void SurfaceFindingDataAvailable(const float* data, int nsize, int offset, int depth); // Relays surface results.
     void MapsSaved(const QStringList& filenames); // Publishes derived map paths.
     void StopRequested(); // Queues writer closure onto this recorder object's thread.
 
 public slots:
-    /// Opens the configured writer and begins accepting frames.
+    /// Prepares the configured output and begins accepting frames; NIfTI opens on the first frame.
     void Start();
 
     /// Stops accepting frames and queues writer closure.
@@ -100,10 +103,13 @@ private:
     void ProcessMapWriteQueue();
     /// Writes one frame and performs finite-volume completion signaling.
     void WriteFrame(const char* buffer, int nFrameSizeInBytes, int nframe);
+    /// Opens the transactional working writer immediately before the first NIfTI frame.
+    bool OpenNiftiWriterForFirstFrame();
     /// Creates/selects the scan's `MapProcessor` and submits one processed 3D frame.
     void FillBuffer(const float* data, int data_size, int frame_number, qlonglong scan_id, bool second_angle);
 
     QString m_strFilename; // Destination path for the current raw or processed volume.
+    QString m_strNiftiWorkingFilename; // Shared `temp/*.nii` path used until publication succeeds.
     long long m_nFrameCount; // Number of frames accepted by `WriteFrame()` in this file.
     bool m_bCropping; // True when the settings map contains an explicit crop rectangle.
     bool m_bRecording; // True only while incoming frames may be written.
@@ -117,6 +123,8 @@ private:
     bool m_bRawData; // Selects raw signed/unsigned source input instead of processed float input.
     bool m_bSave12BitRaw; // Selects packed 12-bit writer instead of a raw NIfTI container.
     bool m_bCompressNifti; // Queues closed `.nii` output for background gzip compression.
+    bool m_bNiftiFinalized; // True only after a non-empty working NIfTI is promoted to its final name.
+    bool m_bAllowOverwrite; // Retains overwrite behavior for explicitly marked internal cache output.
     int m_nStartFrame; // Absolute source frame corresponding to output frame index zero.
     bool        m_bEmitStopSignal; // Mirrors AutoStop3D and gates the completion signal.
     bool m_bDualSource; // True when input contains two simultaneous source-channel layouts.

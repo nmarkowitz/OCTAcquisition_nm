@@ -17,6 +17,7 @@ PanelAveraging::PanelAveraging(QWidget *parent) :
     ui->comboBoxSpeed->clear();
     ui->comboBoxSpeed->addItem("Medium sensitivity (48 kHz)", 48);
     ui->comboBoxSpeed->addItem("High speed (76 kHz)", 76);
+    ui->comboBoxSpeed->addItem("Swept speed (100 kHz)", 100);
     ui->comboBoxSpeed->addItem("Video rate (28 kHz)", 28);
     ui->comboBoxSpeed->addItem("High sensitivity (5.5 kHz)", 5.5);
     ui->comboBoxSpeed->addItem("Customize...");

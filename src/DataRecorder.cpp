@@ -27,6 +27,7 @@
 #include "MapProcessor.h"
 // Provide timestamp support retained by diagnostics and related output naming.
 #include <QDateTime>
+#include <QDir>
 // Fit focus surfaces after a processed volume completes.
 #include "DataProcessor.h"
 // Retain volume-reading declarations used by associated recorder workflows.
@@ -48,6 +49,8 @@ DataRecorder::DataRecorder(QObject *parent) : QObject(parent),
     m_bRawData(false),
     m_bSave12BitRaw(false),
     m_bCompressNifti(false),
+    m_bNiftiFinalized(false),
+    m_bAllowOverwrite(false),
     m_nStartFrame(-1),
     m_bEmitStopSignal(true),
     m_bDualSource(false),
@@ -128,32 +131,61 @@ void LoadRawNifti(const QString& fn, int nBytes, void* buffer)
     }
 }
 
-/// Opens the configured output writer, optionally loads focus data, and begins accepting frames.
+/// Prepares output state, optionally loads focus data, and begins accepting frames.
+/// NIfTI creation is deferred until the first accepted frame so zero-frame sessions leave no file.
 void DataRecorder::Start()
 {
+    m_bRecording = false; // Become active only after every eager preparation step succeeds.
+    m_nFrameCount = 0; // First accepted frame becomes output frame zero for this file.
+    m_bNiftiFinalized = false; // A new session has not promoted a working file yet.
+    m_strNiftiWorkingFilename.clear();
+
     // Main volume output is unnecessary for map-only processed recording, but raw data still writes.
     if (!m_bOutput2DMapOnly || m_bRawData)
     {
-        bool bSuccess = false; // Becomes true only when the selected writer opens its destination.
-        // Packed 12-bit raw output uses its specialized writer and explicit frame geometry.
+        // Packed 12-bit raw retains its existing eager writer because this fix targets NIfTI files.
         if (m_bRawData && m_bSave12BitRaw)
-            bSuccess = m_raw12BitWriter.Open(qPrintable(m_strFilename), m_nSizeX*m_nSizeZ*(m_bDualSource?2:1), m_nFrameTarget);
+        {
+            const bool opened = m_raw12BitWriter.Open(
+                qPrintable(m_strFilename),
+                m_nSizeX * m_nSizeZ * (m_bDualSource ? 2 : 1),
+                m_nFrameTarget);
+            if (!opened)
+            {
+                m_bRecording = false;
+                emit Error(QString("Cannot open recording file for writing: %1")
+                           .arg(m_strFilename));
+                return;
+            }
+        }
         else
         {
-            // All other output uses the prepared NIfTI header and destination path.
-            bSuccess = m_niftiWriter.Open(qPrintable(m_strFilename), m_niftiHeader);
-            // if (m_bOutputFocus)
-            // {
+            // Every NIfTI mode uses one staging directory so no partial output reaches the
+            // acquisition root. Uncompressed files are promoted after close; compressed files
+            // remain here through gzip creation.
+            const QFileInfo finalFileInfo(m_strFilename);
+            const QString workingDirectory = finalFileInfo.dir().filePath("temp");
+            m_strNiftiWorkingFilename =
+                QDir(workingDirectory).filePath(finalFileInfo.fileName());
 
-            // }
-        }
-        // Stop immediately and notify the UI when no output file could be created.
-        if (!bSuccess)
-        {
-            Stop();
-            emit Error("Can not open file to save");
-            qDebug() << "Can not open file to save";
-            return;
+            // Create the shared staging directory at Start, but keep the NIfTI file itself lazy.
+            if (!QDir().mkpath(workingDirectory))
+            {
+                m_bRecording = false;
+                emit Error(QString("Cannot create the NIfTI staging directory: %1")
+                           .arg(workingDirectory));
+                return;
+            }
+
+            // Never overwrite an abandoned or concurrently active working file.
+            if (QFile::exists(m_strNiftiWorkingFilename))
+            {
+                m_bRecording = false;
+                emit Error(QString("Cannot start recording because an incomplete NIfTI file "
+                                   "already exists: %1")
+                           .arg(m_strNiftiWorkingFilename));
+                return;
+            }
         }
     }
     // Processed focus-relative cropping may reuse a focus map saved by an earlier acquisition.
@@ -181,7 +213,6 @@ void DataRecorder::Start()
             }
         }
     }
-    m_nFrameCount = 0; // First accepted frame becomes output frame zero for this file.
     m_bRecording = true; // Permit `WriteFrame()` to send data to the selected writer.
 }
 
@@ -214,7 +245,7 @@ void DataRecorder::Stop()
         emit StopRequested();
     }
     // Fit and save the focus surface after a processed recording that requested focus output.
-    if (m_bOutputFocus && !m_bRawData)
+    if (m_bOutputFocus && !m_bRawData && m_nFrameCount > 0)
     {
         float* focus = m_bSecondAngle?m_dataFocus2:m_dataFocus; // Selected angle's focus plane.
         DataProcessor ps; // Local processing helper used only for Y-direction surface fitting.
@@ -249,14 +280,62 @@ void DataRecorder::DoClose()
     const bool closedNifti = m_niftiWriter.IsOpen(); // True only for a main `.nii` writer.
     const QString closedFileName = m_strFilename; // Stable path before the next tile reconfigures us.
     const bool closedRawData = m_bRawData; // Routes compression completion to the raw/processed handler.
-    const bool compressClosedNifti = closedNifti && m_bCompressNifti; // Per-file settings snapshot.
+    const long long closedFrameCount = m_nFrameCount; // Determines whether any usable payload exists.
+    m_bNiftiFinalized = false;
     // Close the NIfTI writer when it owns the main output path.
     m_niftiWriter.Close();
     // Close the packed raw writer when it owns the main output path.
     m_raw12BitWriter.Close();
-    // Compression begins only after the header and file handle are fully finalized and released.
-    if (compressClosedNifti)
-        emit NiftiFileReadyForCompression(closedFileName, closedRawData);
+
+    if (!closedNifti)
+        return;
+
+    // A writer opens only after a frame arrives, but retain this guard against future regressions.
+    if (closedFrameCount <= 0)
+    {
+        QFile::remove(m_strNiftiWorkingFilename);
+        return;
+    }
+
+    if (m_bCompressNifti)
+    {
+        const QString compressedFileName = closedFileName + ".gz";
+        // Recheck immediately before queueing compression to protect against a late collision.
+        if (QFile::exists(compressedFileName))
+        {
+            emit Error(QString("Could not compress recording because the destination already "
+                               "exists: %1. The completed NIfTI remains in %2")
+                       .arg(compressedFileName, m_strNiftiWorkingFilename));
+            return;
+        }
+
+        m_bNiftiFinalized = true;
+        // Neither the source `.nii` nor the `.nii.gz.part` file enters the acquisition directory.
+        emit NiftiFileReadyForCompression(
+            m_strNiftiWorkingFilename, compressedFileName, closedRawData);
+        return;
+    }
+
+    // Normal uncompressed recording must never replace a file that appeared after Record check.
+    if (QFile::exists(closedFileName))
+    {
+        if (!m_bAllowOverwrite || !QFile::remove(closedFileName))
+        {
+            emit Error(QString("Could not finalize recording because the destination already "
+                               "exists: %1. The completed data remains in %2")
+                       .arg(closedFileName, m_strNiftiWorkingFilename));
+            return;
+        }
+    }
+
+    if (!QFile::rename(m_strNiftiWorkingFilename, closedFileName))
+    {
+        emit Error(QString("Could not finalize recording file %1. The completed data remains in %2")
+                   .arg(closedFileName, m_strNiftiWorkingFilename));
+        return;
+    }
+
+    m_bNiftiFinalized = true;
 }
 
 // The following fully commented legacy implementation previously wrote AIP/MIP and polarization
@@ -508,6 +587,45 @@ void DataRecorder::OnProcessedDataAvailable(const float *buffer, int nSize, int 
     }
 }
 
+bool DataRecorder::OpenNiftiWriterForFirstFrame()
+{
+    if (m_niftiWriter.IsOpen())
+        return true;
+
+    const QString publishedFilename = m_bCompressNifti
+        ? m_strFilename + ".gz" : m_strFilename;
+    if ((!m_bAllowOverwrite && QFile::exists(publishedFilename)) ||
+        QFile::exists(m_strNiftiWorkingFilename))
+    {
+        m_bRecording = false;
+        emit Error(QString("Cannot create recording because an output file already exists: %1")
+                   .arg(QFile::exists(m_strNiftiWorkingFilename)
+                            ? m_strNiftiWorkingFilename : publishedFilename));
+        return false;
+    }
+
+    const QString workingDirectory = QFileInfo(m_strNiftiWorkingFilename).absolutePath();
+    if (!QDir().mkpath(workingDirectory))
+    {
+        m_bRecording = false;
+        emit Error(QString("Cannot create the incomplete-recording directory: %1")
+                   .arg(workingDirectory));
+        return false;
+    }
+
+    if (!m_niftiWriter.Open(qPrintable(m_strNiftiWorkingFilename), m_niftiHeader))
+    {
+        // The NIfTI library can leave a header-sized file behind when opening fails.
+        m_niftiWriter.Close();
+        QFile::remove(m_strNiftiWorkingFilename);
+        m_bRecording = false;
+        emit Error(QString("Cannot open transactional NIfTI file for writing: %1")
+                   .arg(m_strNiftiWorkingFilename));
+        return false;
+    }
+    return true;
+}
+
 /// Writes one accepted frame and stops/signals when the configured finite target is reached.
 /// @param buffer Non-owning byte view of raw or processed frame data.
 /// @param nFrameSizeInBytes Number of bytes to write for this frame.
@@ -516,6 +634,13 @@ void DataRecorder::WriteFrame(const char* buffer, int nFrameSizeInBytes, int nfr
 {
     // Drop queued frames after `Stop()` has closed this recorder session.
     if (!m_bRecording)
+        return;
+
+    const bool writesMainNifti =
+        (!m_bOutput2DMapOnly || m_bRawData) &&
+        !(m_bRawData && m_bSave12BitRaw);
+    // Defer creating even the temporary NIfTI until a real frame is ready to be persisted.
+    if (writesMainNifti && !OpenNiftiWriterForFirstFrame())
         return;
 
     // Cropped direct writing is disabled in this legacy branch; crop products use MapProcessor.
@@ -558,14 +683,16 @@ void DataRecorder::WriteFrame(const char* buffer, int nFrameSizeInBytes, int nfr
         if (!m_bRawData && Global::ptr()->GetScanMode() == Global::Mode3D) // && !m_bOutputComplex)
         {
             // With compression enabled, the background worker publishes the final `.nii.gz` path.
-            if (!m_bCompressNifti || m_bOutput2DMapOnly)
+            if (m_bOutput2DMapOnly || (m_bNiftiFinalized && !m_bCompressNifti))
                 emit Processed3DDataSaved(m_strFilename);
         }
         // AutoStop3D currently gates the generic completion signal used by MainWindow's barrier.
         if (m_bEmitStopSignal)
             emit Stopped();
         // Publish raw file completion independently of the generic Stopped signal.
-        if (m_bRawData && (!m_bCompressNifti || m_bSave12BitRaw))
+        if (m_bRawData &&
+            ((m_bSave12BitRaw && QFile::exists(m_strFilename)) ||
+             (m_bNiftiFinalized && !m_bCompressNifti)))
             emit RawDataSaved(m_strFilename);
     }
 }
@@ -579,6 +706,7 @@ void DataRecorder::SetDataInfo(const QVariantMap &map)
     m_bRawData = map["RawData"].toBool(); // Select raw source versus processed handler input.
     m_bSave12BitRaw = map["Save12BitRaw"].toBool(); // Select packed raw writer.
     m_bCompressNifti = map.value("Compression", false).toBool(); // Optional post-close gzip worker.
+    m_bAllowOverwrite = map.value("OverwriteOutput", false).toBool(); // Internal cache-only replacement.
     m_bOutputFocus = (!m_bRawData && map["OutputFocus"].toBool()); // Focus is processed-only.
     m_nSizeX = map["SizeX"].toInt(); // Requested lateral width before repeat reshaping.
     m_nAScanRepeats = map["AScanAveraging"].toInt(); // A-scan repeat dimension.
@@ -666,7 +794,11 @@ void DataRecorder::SetDataInfo(const QVariantMap &map)
     {
         m_niftiHeader.dim[1] = m_nSizeX*(m_bDualSource?4:2);
     }
-
+    //For dual channel we actually have double the data. Niftread will return all the data rather than half (JG 8/19/26)
+    if (m_bDualSource && m_bRawData && !m_bOutputComplex && !m_bOutputCombinedOnly)
+    {
+        m_niftiHeader.dim[2] *= 2;
+    }
     // Replace output X/Y dimensions with the inclusive crop rectangle when present.
     if (m_bCropping)
     {

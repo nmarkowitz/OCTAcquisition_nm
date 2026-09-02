@@ -1,5 +1,5 @@
 /// @file RecordingFileNamer.h
-/// Declares the session-scoped formatter for descriptive names plus short spectral-number helpers.
+/// Declares the session-scoped formatter for operator-specified recording filenames.
 #ifndef RECORDINGFILENAMER_H
 #define RECORDINGFILENAMER_H
 
@@ -11,16 +11,16 @@ struct RecordingFileNames
 {
     QString processedFileName; // Processed NIfTI filename, without its dataset-directory prefix.
     QString spectralFileName; // Spectral NIfTI/raw filename, without its dataset-directory prefix.
-    QString descriptiveFileName; // Long logical OCT name recorded in filenames.csv, not written as data.
     qlonglong tileOrdinal; // Zero-based tile position across the complete Record session.
     int acquisitionNumber; // One-based tiling/group number derived from the two configured sizes.
     int chunkNumber; // One-based tile number within the current acquisition group.
     QString acquisitionLabel; // User label for the group, or its zero-padded numeric fallback.
 };
 
-/// Expands descriptive filename placeholders while owning the counter for one Record session.
+/// Expands filename placeholders while owning the counter for one Record session.
 ///
-/// Supported placeholders are `$chunk$`, `$acq$`, `$type$`, and `$remote$`. The chunk counter
+/// Supported placeholders are `{slice}`, `{chunk}`, `{acq}`, `{type}`, and `{remote}`. Integer
+/// slice/chunk values accept zero padding such as `{slice:02d}`. The chunk counter
 /// advances once per call to `NextFileNames()`, even when both processed and spectral files are
 /// produced, so both files describe the same physical tile.
 class RecordingFileNamer
@@ -30,11 +30,11 @@ public:
     RecordingFileNamer();
 
     /// Applies the persisted naming controls without changing the current session counter.
-    /// @param fileNameTemplate Optional filename stem containing `$chunk$` and other placeholders.
-    /// @param startChunk First positive `$chunk$` value used by the session's initial group.
+    /// @param fileNameTemplate Optional filename stem containing `{slice}` and other placeholders.
+    /// @param startChunk First positive `{slice}` value used by the session's initial group.
     /// @param tilesInTilingOne Number of tiles before Tiling 1 advances to Tiling 2.
     /// @param tilesInTilingTwo Number of tiles in Tiling 2 before any overflow group begins.
-    /// @param acquisitionLabels Semicolon-separated labels substituted into successive `$acq$` groups.
+    /// @param acquisitionLabels Semicolon-separated labels substituted into successive `{acq}` groups.
     void Configure(const QString& fileNameTemplate,
                    int startChunk,
                    int tilesInTilingOne,
@@ -54,7 +54,7 @@ public:
     /// Reserves and formats the names belonging to the next physical tile.
     /// @param storageFormat `SettingsGeneral::StorageFormat` value selecting processed/raw/both.
     /// @param save12BitRaw True when spectral output uses `.raw`; false uses `.nii`.
-    /// @param remoteName Optional name supplied by the OCT network client for `$remote$`.
+    /// @param remoteName Optional name supplied by the OCT network client for `{remote}`.
     /// @return Both possible filenames plus the acquisition/chunk values used to build them.
     RecordingFileNames NextFileNames(int storageFormat,
                                      bool save12BitRaw,
@@ -64,9 +64,10 @@ public:
     /// @param fileNameTemplate Optional user template to inspect.
     /// @param tilesInTilingOne Expected number of tiles in the first mosaic tiling.
     /// @param tilesInTilingTwo Expected number of tiles in the second mosaic tiling.
-    /// @param acquisitionLabels Semicolon-separated `$acq$` values.
+    /// @param acquisitionLabels Semicolon-separated `{acq}` values.
     /// @return Empty text when valid; otherwise a message suitable for a warning dialog.
     static QString Validate(const QString& fileNameTemplate,
+                            int storageFormat,
                             int tilesInTilingOne,
                             int tilesInTilingTwo,
                             const QString& acquisitionLabels);
@@ -76,17 +77,15 @@ public:
     /// @return Greatest number from `spectral_####.nii`, `.nii.gz`, or `.raw`; zero when absent.
     static qlonglong FindLastSpectralNumber(const QString& datasetDirectory);
 
-    /// Atomically creates or updates the short-to-descriptive filename mapping CSV.
-    /// @param datasetDirectory Directory that owns both the spectral output and `filenames.csv`.
-    /// @param rawFileName Short spectral filename stored in the `rawname` column.
-    /// @param descriptiveFileName Long logical filename stored in the `descname` column.
-    /// @param creationDateTime UTC ISO-8601 timestamp from the completed spectral file.
-    /// @param jsonFileName Recording-session JSON filename associated with the spectral file.
+    /// Atomically creates or updates the completed-file log CSV.
+    /// @param datasetDirectory Directory that owns the output and `filenames.csv`.
+    /// @param fileName Completed data filename stored in the `filename` column.
+    /// @param creationDateTime UTC ISO-8601 timestamp from the completed data file.
+    /// @param jsonFileName Recording-session JSON filename associated with the data file.
     /// @param error Optional destination for an operator-readable failure description.
     /// @return True after the mapping is safely committed; false without replacing the old CSV.
     static bool UpdateFileNameMapping(const QString& datasetDirectory,
-                                      const QString& rawFileName,
-                                      const QString& descriptiveFileName,
+                                      const QString& fileName,
                                       const QString& creationDateTime,
                                       const QString& jsonFileName,
                                       QString* error = 0);
@@ -109,14 +108,13 @@ private:
                            const QString& extension,
                            const QString& remoteName,
                            int chunkNumber,
-                           const QString& acquisitionLabel,
-                           bool appendTypeWhenMissing) const;
+                           const QString& acquisitionLabel) const;
 
     QString m_fileNameTemplate; // User-entered filename stem; empty preserves legacy naming.
     int m_startChunk; // First chunk in the initial group; always at least one.
     int m_tilesInTilingOne; // First tiling size; zero means chunk increases for the whole session.
     int m_tilesInTilingTwo; // Second tiling size; zero leaves the post-Tiling-1 group unbounded.
-    QStringList m_acquisitionLabels; // Ordered human-readable values substituted for `$acq$`.
+    QStringList m_acquisitionLabels; // Ordered human-readable values substituted for `{acq}`.
     qlonglong m_nextTileOrdinal; // Zero-based session tile reserved by the next generation call.
 };
 

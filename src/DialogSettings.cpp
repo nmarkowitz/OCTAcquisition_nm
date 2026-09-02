@@ -63,6 +63,7 @@ void DialogSettings::OnOK()
     // Validate placeholder spelling and acquisition grouping before persisting naming policy.
     const QString namingError = RecordingFileNamer::Validate(
         ui->lineEditFileNameTemplate->text(),
+        ui->comboBoxStorageFormat->currentIndex(),
         ui->spinBoxTilesInTiling1->value(),
         ui->spinBoxTilesInTiling2->value(),
         ui->lineEditAcquisitionLabels->text());

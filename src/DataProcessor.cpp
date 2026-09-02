@@ -910,6 +910,20 @@ QVariantMap DataProcessor::GetReconstructionState() const
             ? SpectralCalibration::CalibrationId()
             : "identity_coordinates_used_by_live_processor";
 
+    // Preserve the exact complex multiplier used for every spectral sample. Each nested list is
+    // [real, imaginary]; when two sources are active, all channel-1 coefficients precede channel 2.
+    const int dispersionCoefficientCount = m_nSizeZ * (m_bDualSource ? 2 : 1);
+    QVariantList dispersionCoefficients;
+    dispersionCoefficients.reserve(dispersionCoefficientCount);
+    for (int sample = 0; sample < dispersionCoefficientCount; ++sample)
+    {
+        QVariantList coefficient;
+        coefficient.append(static_cast<double>(DispComp[sample][0]));
+        coefficient.append(static_cast<double>(DispComp[sample][1]));
+        dispersionCoefficients.append(coefficient);
+    }
+    state["dispersion_coefficients"] = dispersionCoefficients;
+
     // Reference-derived arrays are meaningful only after the operator has captured a reference.
     if (m_bReferenceReady)
     {

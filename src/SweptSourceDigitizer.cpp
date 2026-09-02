@@ -699,13 +699,14 @@ void SweptSourceDigitizer::DoStartUp()
     // Generate a short, sample-synchronous digital pulse at every B-line start.
     int totalSamples = A_line_total * B_line_total; // Digital samples in one complete DO waveform.
     int triggerWidth = 5; // Number of initial samples held HIGH at each B-line boundary.
+    int triggerOffset = 1;
     // Visit every digital sample and mark whether it belongs to a line-start pulse.
     for (int j = 0; j < totalSamples; j++)
     {
         int nx = j % A_line_total; // Fast-axis coordinate used to recognize the start of a line.
 
         // Emit HIGH for the first five samples of a line and LOW for the remainder.
-        if (nx < triggerWidth)
+        if (nx < triggerOffset & nx < triggerOffset+triggerWidth)
             bLineTrigBuffer[j] = 1;
         else
             bLineTrigBuffer[j] = 0;
@@ -1634,7 +1635,7 @@ void SweptSourceDigitizer::DoRun()
                         //JG 6/18/26 Removing the flip
                         U16* p_ch1 = ((U16*)m_bufferUnsigned)+j*m_nZSize; // Channel-A destination line.
                         U16* p_ch2 = ((U16*)m_bufferUnsigned)+nDataSize+j*m_nZSize; // Channel-B line.
-                        U16* p2 = ((U16*)bufAddr0)+j*m_nZSize; // Interleaved DMA line start.
+                        U16* p2 = ((U16*)bufAddr0)+j*m_nZSize*2; // Interleaved DMA line start.
                         // Even DMA samples belong to A and odd samples belong to B.
                         for (int i = 0; i < m_nZSize; i++){
                             p_ch1[i] = p2[2*i];
