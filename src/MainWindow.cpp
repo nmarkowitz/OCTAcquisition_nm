@@ -670,10 +670,12 @@ void MainWindow::On2DMapsSaved(const QStringList &filenames_in)
     // MapProcessor outputs are recording files too, so give each one its own CSV row.
     foreach (const QString& fileName, filenames)
     {
-        if (m_recordingManifestPath.isEmpty() || !QFileInfo(fileName).exists())
+        if (!QFileInfo(fileName).exists())
             continue;
         QVariantMap pendingMapping;
-        pendingMapping["json"] = QFileInfo(m_recordingManifestPath).fileName();
+        pendingMapping["json"] = m_recordingManifestPath.isEmpty()
+                                     ? QString()
+                                     : QFileInfo(m_recordingManifestPath).fileName();
         const QString mappingKey =
             QDir::cleanPath(QFileInfo(fileName).absoluteFilePath()).toLower();
         m_pendingFileMappings[mappingKey] = pendingMapping;
@@ -1091,8 +1093,8 @@ void MainWindow::OnRecord(bool bManualStart)
             Global::mSettingsGeneral["TilesInTiling2"].toInt(),
             Global::mSettingsGeneral["AcquisitionLabels"].toString());
         m_recordingFileNamer.StartSession();
-        // A manual Record request begins one metadata document. Automatic tile/volume rearms append
-        // entries to this same in-memory list and atomically rewrite the same JSON path.
+        // A manual Record request starts a fresh optional metadata document. Automatic tile/volume
+        // rearms append entries to this list and atomically rewrite the same JSON path when enabled.
         m_recordingManifestPath.clear();
         m_recordingSessionUnits.clear();
         // Ensure the source's internal trigger gate is open for the first tile.
@@ -1249,8 +1251,8 @@ void MainWindow::OnRecord(bool bManualStart)
                  << customNames.acquisitionLabel << "chunk" << customNames.chunkNumber;
     }
 
-    // Resolve every output path before starting either recorder. The first selected output fixes
-    // the directory and stable filename for the run's single compact manifest.
+    // Resolve every output path before starting either recorder. When JSON output is enabled, the
+    // first selected output fixes the directory and stable filename for the run's compact manifest.
     QString processedOutputPath;
     QString spectralOutputPath;
     if (nDataFormat == SettingsGeneral::Processed ||
@@ -1273,70 +1275,81 @@ void MainWindow::OnRecord(bool bManualStart)
                                        .arg(map["Save12BitRaw"].toBool() ? "raw" : "nii");
     }
 
-    // Retain one flattened settings snapshot internally. The JSON writer selects only the compact
-    // geometry and en-face fields needed for reconstruction rather than serializing this map.
-    QVariantMap effectiveSettings = map;
-    effectiveSettings.unite(Global::mSettingsProcessing);
-    effectiveSettings.unite(Global::mSettingsFocusDepth);
-    const int objectiveIndex = m_panelObjectives->GetCurrentObjective();
-    effectiveSettings["Objective"] = objectiveIndex;
-    effectiveSettings["ScanMode"] = nScanMode;
-    effectiveSettings["DataSourceName"] = m_panelDataSource->GetCurrentSource();
-    effectiveSettings["ExternalTriggerEnabled"] = m_dataSource->GetExternalTrigger();
-    effectiveSettings["PrimarySourceEnabled"] = m_dataSource->IsSourceOn(0);
-    effectiveSettings["SecondarySourceEnabled"] = m_dataSource->IsSourceOn(1);
-    effectiveSettings["CombinedSourceOutputOnly"] =
-        m_dataSource->GetOutputCombinedOnly();
-    effectiveSettings["SourceType"] =
-        (qobject_cast<Telesto2*>(m_dataSource) ||
-         qobject_cast<DualCamera*>(m_dataSource) ||
-         qobject_cast<DualCameraMonkey*>(m_dataSource) ||
-         qobject_cast<SweptSourceDigitizer*>(m_dataSource)) ? 1 : 0;
-
-    const QString primaryOutputPath = !processedOutputPath.isEmpty()
-                                          ? processedOutputPath : spectralOutputPath;
-    const QFileInfo primaryOutputInfo(primaryOutputPath);
-    // The first output fixes the session manifest name. Later automatic volumes keep this path even
-    // though their NIfTI/raw filenames advance to new chunks or tile numbers.
-    if (m_recordingManifestPath.isEmpty())
+    const bool writeRecordingJson =
+        Global::mSettingsGeneral.value("WriteRecordingJson", true).toBool();
+    if (!writeRecordingJson)
     {
-        const QString portableSessionTimestamp =
-            QDateTime::currentDateTimeUtc().toString("yyyyMMdd'T'HHmmsszzz'Z'");
-        m_recordingManifestPath = primaryOutputInfo.absolutePath() +
-                                  "/recording_session_" + portableSessionTimestamp + ".json";
+        // Prevent a disabled automatic rearm from reusing metadata state from an earlier volume.
+        m_recordingManifestPath.clear();
+        m_recordingSessionUnits.clear();
     }
-
-    QVariantMap recordingUnit;
-    recordingUnit["effective_settings"] = effectiveSettings;
-    QVariantList prospectiveSessionUnits = m_recordingSessionUnits;
-    prospectiveSessionUnits.append(recordingUnit);
-
-    QString manifestError;
-    QVariantMap liveProcessingState;
-    const bool stateCaptured = QMetaObject::invokeMethod(
-        m_dataProcessors,
-        "GetReconstructionState",
-        Qt::BlockingQueuedConnection,
-        Q_RETURN_ARG(QVariantMap, liveProcessingState));
-    if (!stateCaptured)
-        manifestError = "Could not capture the live processor state for the scan manifest.";
-    if (!stateCaptured ||
-        !ScanMetadataWriter::Write(m_recordingManifestPath,
-                                   nScanMode,
-                                   liveProcessingState,
-                                   prospectiveSessionUnits,
-                                   &manifestError))
+    if (writeRecordingJson)
     {
-        // Do not create image data that lacks the metadata and calibration needed to interpret it.
-        qWarning() << manifestError;
-        m_dataSource->SetRecording(false);
-        ui->widgetView->setProperty("IsRecording", false);
-        m_bExternalTtlSessionActive = false;
-        QMessageBox::critical(this, "Record", manifestError);
-        return;
+        // Retain one flattened settings snapshot internally. The JSON writer selects only the compact
+        // geometry and en-face fields needed for reconstruction rather than serializing this map.
+        QVariantMap effectiveSettings = map;
+        effectiveSettings.unite(Global::mSettingsProcessing);
+        effectiveSettings.unite(Global::mSettingsFocusDepth);
+        const int objectiveIndex = m_panelObjectives->GetCurrentObjective();
+        effectiveSettings["Objective"] = objectiveIndex;
+        effectiveSettings["ScanMode"] = nScanMode;
+        effectiveSettings["DataSourceName"] = m_panelDataSource->GetCurrentSource();
+        effectiveSettings["ExternalTriggerEnabled"] = m_dataSource->GetExternalTrigger();
+        effectiveSettings["PrimarySourceEnabled"] = m_dataSource->IsSourceOn(0);
+        effectiveSettings["SecondarySourceEnabled"] = m_dataSource->IsSourceOn(1);
+        effectiveSettings["CombinedSourceOutputOnly"] =
+            m_dataSource->GetOutputCombinedOnly();
+        effectiveSettings["SourceType"] =
+            (qobject_cast<Telesto2*>(m_dataSource) ||
+             qobject_cast<DualCamera*>(m_dataSource) ||
+             qobject_cast<DualCameraMonkey*>(m_dataSource) ||
+             qobject_cast<SweptSourceDigitizer*>(m_dataSource)) ? 1 : 0;
+
+        const QString primaryOutputPath = !processedOutputPath.isEmpty()
+                                              ? processedOutputPath : spectralOutputPath;
+        const QFileInfo primaryOutputInfo(primaryOutputPath);
+        // The first output fixes the session manifest name. Later automatic volumes keep this path even
+        // though their NIfTI/raw filenames advance to new chunks or tile numbers.
+        if (m_recordingManifestPath.isEmpty())
+        {
+            const QString portableSessionTimestamp =
+                QDateTime::currentDateTimeUtc().toString("yyyyMMdd'T'HHmmsszzz'Z'");
+            m_recordingManifestPath = primaryOutputInfo.absolutePath() +
+                                      "/recording_session_" + portableSessionTimestamp + ".json";
+        }
+
+        QVariantMap recordingUnit;
+        recordingUnit["effective_settings"] = effectiveSettings;
+        QVariantList prospectiveSessionUnits = m_recordingSessionUnits;
+        prospectiveSessionUnits.append(recordingUnit);
+
+        QString manifestError;
+        QVariantMap liveProcessingState;
+        const bool stateCaptured = QMetaObject::invokeMethod(
+            m_dataProcessors,
+            "GetReconstructionState",
+            Qt::BlockingQueuedConnection,
+            Q_RETURN_ARG(QVariantMap, liveProcessingState));
+        if (!stateCaptured)
+            manifestError = "Could not capture the live processor state for the scan manifest.";
+        if (!stateCaptured ||
+            !ScanMetadataWriter::Write(m_recordingManifestPath,
+                                       nScanMode,
+                                       liveProcessingState,
+                                       prospectiveSessionUnits,
+                                       &manifestError))
+        {
+            // Do not create image data that lacks the metadata and calibration needed to interpret it.
+            qWarning() << manifestError;
+            m_dataSource->SetRecording(false);
+            ui->widgetView->setProperty("IsRecording", false);
+            m_bExternalTtlSessionActive = false;
+            QMessageBox::critical(this, "Record", manifestError);
+            return;
+        }
+        // Commit the in-memory session list only after the prospective JSON was safely replaced.
+        m_recordingSessionUnits = prospectiveSessionUnits;
     }
-    // Commit the in-memory session list only after the prospective JSON was safely replaced.
-    m_recordingSessionUnits = prospectiveSessionUnits;
 
     // Log each selected output only after completion, when its filesystem creation time exists.
     const QStringList outputPaths = QStringList()
@@ -1346,7 +1359,9 @@ void MainWindow::OnRecord(bool bManualStart)
         if (outputPath.isEmpty())
             continue;
         QVariantMap pendingMapping;
-        pendingMapping["json"] = QFileInfo(m_recordingManifestPath).fileName();
+        pendingMapping["json"] = writeRecordingJson
+                                     ? QFileInfo(m_recordingManifestPath).fileName()
+                                     : QString();
         pendingMapping["log_on_recorder_stop"] =
             outputPath == processedOutputPath &&
             nScanMode != Global::Mode3D &&

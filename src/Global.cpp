@@ -67,6 +67,9 @@ void Global::Initialize()
     // Compression is opt-in so upgrading cannot unexpectedly add CPU/disk work or remove `.nii` files.
     if (!mSettingsGeneral.contains("Compression"))
         mSettingsGeneral["Compression"] = false;
+    // Preserve the established metadata output until an operator disables it in Settings.
+    if (!mSettingsGeneral.contains("WriteRecordingJson"))
+        mSettingsGeneral["WriteRecordingJson"] = true;
     if (mSettingsGeneral["SurfaceFindingDepth"].toInt() == 0)
     {
         mSettingsGeneral["SurfaceFindingDepth"] = 70;

@@ -920,7 +920,9 @@ QVariantMap DataProcessor::GetReconstructionState() const
         QVariantList coefficient;
         coefficient.append(static_cast<double>(DispComp[sample][0]));
         coefficient.append(static_cast<double>(DispComp[sample][1]));
-        dispersionCoefficients.append(coefficient);
+        // Wrap the pair explicitly. Calling append(coefficient) selects QList's concatenation
+        // overload and would flatten the two values into the top-level coefficient array.
+        dispersionCoefficients.append(QVariant(coefficient));
     }
     state["dispersion_coefficients"] = dispersionCoefficients;
 

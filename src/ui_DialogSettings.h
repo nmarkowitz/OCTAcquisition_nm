@@ -53,6 +53,7 @@ public:
     QLabel *labelFileNameTemplate;
     QLineEdit *lineEditFileNameTemplate;
     QLabel *labelStartChunk;
+    QCheckBox *checkBoxWriteRecordingJson;
     QSpinBox *spinBoxStartChunk;
     QLabel *labelTilesInTiling1;
     QSpinBox *spinBoxTilesInTiling1;
@@ -201,7 +202,7 @@ public:
         checkBoxOpenImageViewer = new QCheckBox(groupBox);
         checkBoxOpenImageViewer->setObjectName(QString::fromUtf8("checkBoxOpenImageViewer"));
 
-        gridLayout->addWidget(checkBoxOpenImageViewer, 14, 0, 1, 2);
+        gridLayout->addWidget(checkBoxOpenImageViewer, 15, 0, 1, 2);
 
         checkBoxCompression = new QCheckBox(groupBox);
         checkBoxCompression->setObjectName(QString::fromUtf8("checkBoxCompression"));
@@ -248,6 +249,12 @@ public:
         labelStartChunk->setObjectName(QString::fromUtf8("labelStartChunk"));
 
         gridLayout->addWidget(labelStartChunk, 5, 0, 1, 1);
+
+        checkBoxWriteRecordingJson = new QCheckBox(groupBox);
+        checkBoxWriteRecordingJson->setObjectName(QString::fromUtf8("checkBoxWriteRecordingJson"));
+        checkBoxWriteRecordingJson->setChecked(true);
+
+        gridLayout->addWidget(checkBoxWriteRecordingJson, 14, 1, 1, 2);
 
         spinBoxStartChunk = new QSpinBox(groupBox);
         spinBoxStartChunk->setObjectName(QString::fromUtf8("spinBoxStartChunk"));
@@ -673,6 +680,10 @@ public:
         lineEditFileNameTemplate->setPlaceholderText(QCoreApplication::translate("DialogSettings", "sub-MF283_sample-slice{slice:04d}_acq-{acq}_{type}_OCT", nullptr));
         labelStartChunk->setText(QCoreApplication::translate("DialogSettings", "Start Chunk", nullptr));
 #if QT_CONFIG(tooltip)
+        checkBoxWriteRecordingJson->setToolTip(QCoreApplication::translate("DialogSettings", "Save one JSON metadata file for each recording session. Disable this to record data without creating a JSON file.", nullptr));
+#endif // QT_CONFIG(tooltip)
+        checkBoxWriteRecordingJson->setText(QCoreApplication::translate("DialogSettings", "Write recording JSON metadata", nullptr));
+#if QT_CONFIG(tooltip)
         spinBoxStartChunk->setToolTip(QCoreApplication::translate("DialogSettings", "First value substituted for {slice} or {chunk} when a recording session starts. Use a value greater than 1 when resuming an interrupted acquisition.", nullptr));
 #endif // QT_CONFIG(tooltip)
         labelTilesInTiling1->setText(QCoreApplication::translate("DialogSettings", "Tiles in Tiling 1", nullptr));
@@ -690,7 +701,7 @@ public:
         lineEditAcquisitionLabels->setToolTip(QCoreApplication::translate("DialogSettings", "Optional semicolon-separated labels used by {acq}, one label per acquisition group.", nullptr));
 #endif // QT_CONFIG(tooltip)
         lineEditAcquisitionLabels->setPlaceholderText(QCoreApplication::translate("DialogSettings", "normal0deg; normal90deg", nullptr));
-        labelFileNameTemplateHelp->setText(QCoreApplication::translate("DialogSettings", "Start Chunk controls the first {slice} value in a resumed recording. filenames.csv records each created data filename, its creation timestamp, and the associated recording-session JSON.", nullptr));
+        labelFileNameTemplateHelp->setText(QCoreApplication::translate("DialogSettings", "Start Chunk controls the first {slice} value in a resumed recording. filenames.csv records each created data filename and its creation timestamp; it also records the associated recording-session JSON when JSON output is enabled.", nullptr));
         groupBoxMapOutput->setTitle(QCoreApplication::translate("DialogSettings", "Map Saving", nullptr));
         checkBoxSave2DMapOnly->setText(QCoreApplication::translate("DialogSettings", "Save 2D maps only (for 3D scan)", nullptr));
         checkBoxUseSurfaceFinding->setText(QCoreApplication::translate("DialogSettings", "Use surface finding for pre-processing", nullptr));

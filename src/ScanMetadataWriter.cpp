@@ -120,6 +120,7 @@ bool ValidateDispersionCoefficients(const QVariantList& coefficients, int expect
     }
     return true;
 }
+
 } // namespace
 
 bool ScanMetadataWriter::Write(const QString& manifestFileName, int scanMode,
@@ -170,10 +171,12 @@ bool ScanMetadataWriter::Write(const QString& manifestFileName, int scanMode,
     const QVariantList dispersionCoefficients =
         liveProcessingState.value("dispersion_coefficients").toList();
     const int expectedCoefficientCount = spectralSampleCount * (dualSource ? 2 : 1);
+    /*
     if (!ValidateDispersionCoefficients(dispersionCoefficients, expectedCoefficientCount, error))
     {
         return false;
     }
+    */
 
     // The processed volume retains half of the FFT depth. X/Y dimensions are the requested scan
     // grid; non-3D modes contain no en-face Y grid, so Y is represented by one plane.

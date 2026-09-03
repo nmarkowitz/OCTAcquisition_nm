@@ -137,7 +137,7 @@
         </property>
        </widget>
       </item>
-      <item row="14" column="0" colspan="2">
+      <item row="15" column="0" colspan="2">
        <widget class="QCheckBox" name="checkBoxOpenImageViewer">
         <property name="text">
          <string>Open default image viewer after one click export</string>
@@ -212,6 +212,19 @@
        <widget class="QLabel" name="labelStartChunk">
         <property name="text">
          <string>Start Chunk</string>
+        </property>
+       </widget>
+      </item>
+      <item row="14" column="1" colspan="2">
+       <widget class="QCheckBox" name="checkBoxWriteRecordingJson">
+        <property name="toolTip">
+         <string>Save one JSON metadata file for each recording session. Disable this to record data without creating a JSON file.</string>
+        </property>
+        <property name="text">
+         <string>Write recording JSON metadata</string>
+        </property>
+        <property name="checked">
+         <bool>true</bool>
         </property>
        </widget>
       </item>
@@ -291,7 +304,7 @@
       <item row="9" column="0" colspan="3">
        <widget class="QLabel" name="labelFileNameTemplateHelp">
         <property name="text">
-         <string>Start Chunk controls the first {slice} value in a resumed recording. filenames.csv records each created data filename, its creation timestamp, and the associated recording-session JSON.</string>
+         <string>Start Chunk controls the first {slice} value in a resumed recording. filenames.csv records each created data filename and its creation timestamp; it also records the associated recording-session JSON when JSON output is enabled.</string>
         </property>
         <property name="wordWrap">
          <bool>true</bool>
