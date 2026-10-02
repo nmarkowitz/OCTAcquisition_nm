@@ -201,10 +201,10 @@
          </size>
         </property>
         <property name="toolTip">
-         <string>Optional filename template used directly for recorded data. Use {slice} (or {slice:02d} for zero padding), {acq}, {type}, and {remote}. When saving spectral and processed data together, include {type}.</string>
+         <string>Optional filename template used directly for recorded data. Use {tile} (zero padded to 4 digits by default, e.g. 0001; use {tile:02d} for a different width), {acq}, and {modality}. When saving spectral and processed data together, include {modality}.</string>
         </property>
         <property name="placeholderText">
-         <string>sub-MF283_sample-slice{slice:04d}_acq-{acq}_{type}_OCT</string>
+         <string>sub-MF283_sample-tile{tile}_acq-{acq}_{modality}_OCT</string>
         </property>
        </widget>
       </item>
@@ -231,7 +231,7 @@
       <item row="5" column="1" colspan="2">
        <widget class="QSpinBox" name="spinBoxStartChunk">
         <property name="toolTip">
-         <string>First value substituted for {slice} or {chunk} when a recording session starts. Use a value greater than 1 when resuming an interrupted acquisition.</string>
+         <string>First value substituted for {tile} or {chunk} when a recording session starts. Use a value greater than 1 when resuming an interrupted acquisition.</string>
         </property>
         <property name="minimum">
          <number>1</number>
@@ -254,7 +254,7 @@
       <item row="6" column="1" colspan="2">
        <widget class="QSpinBox" name="spinBoxTilesInTiling1">
         <property name="toolTip">
-         <string>After this many tiles, Tiling 2 starts with {slice} reset to 1 and {acq} advanced. Zero disables tiling boundaries.</string>
+         <string>After this many tiles, Tiling 2 starts with {tile} reset to 1 and {acq} advanced. Zero disables tiling boundaries.</string>
         </property>
         <property name="specialValueText">
          <string>No automatic reset</string>
@@ -304,7 +304,7 @@
       <item row="9" column="0" colspan="3">
        <widget class="QLabel" name="labelFileNameTemplateHelp">
         <property name="text">
-         <string>Start Chunk controls the first {slice} value in a resumed recording. filenames.csv records each created data filename and its creation timestamp; it also records the associated recording-session JSON when JSON output is enabled.</string>
+         <string>Start Chunk controls the first {tile} value in a resumed recording. filenames.csv records each created data filename and its creation timestamp; it also records the associated recording-session JSON when JSON output is enabled.</string>
         </property>
         <property name="wordWrap">
          <bool>true</bool>

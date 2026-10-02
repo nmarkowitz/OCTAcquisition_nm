@@ -534,9 +534,12 @@ void MapProcessor::ProcessFrame(int nFrame)
         // The second acquisition angle uses a narrower coarse-to-refined search interval.
         const int refinementRange = property("SecondAngle").toBool() ? 100 : 250;
 
-        // Search from coarse indices 10 through 700. Both source layouts currently use the first
+        // Search from coarse indices 10 through min(700, depth-2). Both source layouts currently use the first
         // processed intensity plane as the surface detector input.
-        SurfaceFind2D(frame, surface, m_nX, processedDepth, 10, 700, refinementRange);
+        qDebug() << "Surface Find dDepth:" << qMin(576, processedDepth - 2);
+        int autoCorr_offset = 30; // System specific offset to avoid autocorrelation artifact at top of imaging window
+        SurfaceFind2D(frame, surface, m_nX, processedDepth, autoCorr_offset,processedDepth - 2, refinementRange);
+
 
         // Publish the detected surface for display. The visible overlay uses zero display offset,
         // while projections below apply `surfaceOffset` internally.
@@ -566,8 +569,12 @@ void MapProcessor::ProcessFrame(int nFrame)
             // Save the unshifted detected depth, not the offset projection boundary.
             if (m_bSaveSurfaceFinding)
                 m_dataSurfaceFinding[nFrame * m_nX + xIndex] = surface[xIndex];
+        } else if (m_bSaveSurfaceFinding) {
+            m_dataSurfaceFinding[nFrame * m_nX + xIndex] = projectionEnd;
         }
-
+        // if (xIndex%100==0){
+        //     qDebug() << "Surface Start + Depth + End: " << projectionStart,projectionDepth, projectionEnd;
+        // }
         // Project every depth sample in the half-open interval [start, end).
         for (int depthIndex = projectionStart; depthIndex < projectionEnd; ++depthIndex)
         {

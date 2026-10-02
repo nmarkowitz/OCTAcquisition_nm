@@ -252,7 +252,7 @@ SweptSourceDigitizer::SweptSourceDigitizer(QObject *parent) :
     m_bActiveSource[0] = false;
 
     m_nZSize = 1152; // Default digitizer samples retained for each optical depth profile.
-    m_dZFov = 2.2;   // Default displayed axial field of view, in millimetres.
+    m_dZFov = 6.94; //2.2  // Default displayed axial field of view, in millimetres.
     m_nALineExtra = 50; // Default fast-axis flyback samples added after each image line.
     m_nBLineExtra = 50; // Default slow-axis flyback lines added after each volume.
 

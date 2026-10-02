@@ -19,10 +19,11 @@ struct RecordingFileNames
 
 /// Expands filename placeholders while owning the counter for one Record session.
 ///
-/// Supported placeholders are `{slice}`, `{chunk}`, `{acq}`, `{type}`, and `{remote}`. Integer
-/// slice/chunk values accept zero padding such as `{slice:02d}`. The chunk counter
-/// advances once per call to `NextFileNames()`, even when both processed and spectral files are
-/// produced, so both files describe the same physical tile.
+/// Supported placeholders are `{tile}`, `{chunk}`, `{acq}`, and `{modality}` (`{slice}`
+/// and `{type}` are accepted as legacy aliases for `{tile}` and `{modality}`). Tile/chunk values
+/// are zero padded to four digits by default, or to an explicit width such as `{tile:02d}`. The
+/// chunk counter advances once per call to `NextFileNames()`, even when both processed and
+/// spectral files are produced, so both files describe the same physical tile.
 class RecordingFileNamer
 {
 public:
@@ -30,8 +31,8 @@ public:
     RecordingFileNamer();
 
     /// Applies the persisted naming controls without changing the current session counter.
-    /// @param fileNameTemplate Optional filename stem containing `{slice}` and other placeholders.
-    /// @param startChunk First positive `{slice}` value used by the session's initial group.
+    /// @param fileNameTemplate Optional filename stem containing `{tile}` and other placeholders.
+    /// @param startChunk First positive `{tile}` value used by the session's initial group.
     /// @param tilesInTilingOne Number of tiles before Tiling 1 advances to Tiling 2.
     /// @param tilesInTilingTwo Number of tiles in Tiling 2 before any overflow group begins.
     /// @param acquisitionLabels Semicolon-separated labels substituted into successive `{acq}` groups.
@@ -54,11 +55,9 @@ public:
     /// Reserves and formats the names belonging to the next physical tile.
     /// @param storageFormat `SettingsGeneral::StorageFormat` value selecting processed/raw/both.
     /// @param save12BitRaw True when spectral output uses `.raw`; false uses `.nii`.
-    /// @param remoteName Optional name supplied by the OCT network client for `{remote}`.
     /// @return Both possible filenames plus the acquisition/chunk values used to build them.
     RecordingFileNames NextFileNames(int storageFormat,
-                                     bool save12BitRaw,
-                                     const QString& remoteName);
+                                     bool save12BitRaw);
 
     /// Checks a proposed Settings-dialog configuration before it is persisted.
     /// @param fileNameTemplate Optional user template to inspect.
@@ -106,7 +105,6 @@ private:
     /// Expands one output type using the already calculated tile/acquisition context.
     QString ExpandFileName(const QString& outputType,
                            const QString& extension,
-                           const QString& remoteName,
                            int chunkNumber,
                            const QString& acquisitionLabel) const;
 

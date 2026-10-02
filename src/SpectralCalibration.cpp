@@ -10,10 +10,13 @@
 namespace {
 // These workstation calibration assets are read only on the acquisition computer. Their numerical
 // contents are embedded directly in every run manifest, so reconstruction computers need no files.
+
+// QString filePath_Old = "D:\\SweptSourcePreliminaryData\\2026_09_16_Thorlabs_9010_1meter_Oil_Redo\\output\\intpX.bin";
+// QString filePath_New = "D:\\SweptSourcePreliminaryData\\2026_09_16_Thorlabs_9010_1meter_Oil_Redo\\output\\intpXp.bin";
 const char kMeasuredPhasePath[] =
-    "D:\\SweptSourcePreliminaryData\\2026_08_25_DispComp\\output\\intpX.bin";
+    "D:\\SweptSourcePreliminaryData\\2026_09_16_Thorlabs_9010_1meter_Oil_Redo\\output\\intpX.bin";
 const char kUniformPhasePath[] =
-    "D:\\SweptSourcePreliminaryData\\2026_08_25_DispComp\\output\\intpXp.bin";
+    "D:\\SweptSourcePreliminaryData\\2026_09_16_Thorlabs_9010_1meter_Oil_Redo\\output\\intpXp.bin";
 }
 
 QString SpectralCalibration::CalibrationId()

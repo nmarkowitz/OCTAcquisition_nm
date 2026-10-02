@@ -50,8 +50,7 @@ bool RecordingFileNamer::IsEnabled() const
 }
 
 RecordingFileNames RecordingFileNamer::NextFileNames(int storageFormat,
-                                                     bool save12BitRaw,
-                                                     const QString& remoteName)
+                                                     bool save12BitRaw)
 {
     RecordingFileNames names; // Complete naming context returned to the recording orchestrator.
     names.tileOrdinal = m_nextTileOrdinal;
@@ -96,17 +95,16 @@ RecordingFileNames RecordingFileNamer::NextFileNames(int storageFormat,
     const bool writesSpectral =
         storageFormat == SettingsGeneral::Spectral ||
         storageFormat == SettingsGeneral::SpectralAndProcessed;
-    // Generate both names from the same counters. Validation requires {type} when both are saved.
+    // Generate both names from the same counters. Validation requires {modality} when both are saved.
     if (writesProcessed)
     {
         names.processedFileName = ExpandFileName(
-            "processed", ".nii", remoteName, names.chunkNumber,
-            names.acquisitionLabel);
+            "processed", ".nii", names.chunkNumber, names.acquisitionLabel);
     }
     if (writesSpectral)
     {
         names.spectralFileName = ExpandFileName(
-            "spectral", save12BitRaw ? ".raw" : ".nii", remoteName,
+            "spectral", save12BitRaw ? ".raw" : ".nii",
             names.chunkNumber, names.acquisitionLabel);
     }
 
@@ -127,7 +125,7 @@ QString RecordingFileNamer::Validate(const QString& fileNameTemplate,
         return QString();
 
     if (trimmedTemplate.contains('$'))
-        return "Dollar-delimited placeholders are no longer supported. Use curly brackets, for example {slice:04d}.";
+        return "Dollar-delimited placeholders are no longer supported. Use curly brackets, for example {tile}.";
 
     const QRegularExpression placeholderExpression(
         "\\{([A-Za-z_][A-Za-z0-9_]*)(?::([^{}]+))?\\}");
@@ -138,22 +136,24 @@ QString RecordingFileNamer::Validate(const QString& fileNameTemplate,
         const QRegularExpressionMatch match = matches.next();
         const QString variable = match.captured(1).toLower();
         const QString format = match.captured(2);
-        if (variable != "slice" && variable != "chunk" && variable != "acq" &&
-            variable != "type" && variable != "remote")
+        // `{slice}` and `{type}` remain legacy aliases for `{tile}` and `{modality}` so previously
+        // saved templates still work.
+        if (variable != "tile" && variable != "slice" && variable != "chunk" && variable != "acq" &&
+            variable != "modality" && variable != "type")
         {
             return QString("Unsupported filename placeholder: %1").arg(match.captured(0));
         }
         if (!format.isEmpty())
         {
-            if (variable != "slice" && variable != "chunk")
-                return QString("Only {slice} and {chunk} support numeric formatting: %1")
+            if (variable != "tile" && variable != "slice" && variable != "chunk")
+                return QString("Only {tile} and {chunk} support numeric formatting: %1")
                     .arg(match.captured(0));
             const QRegularExpression numericFormat("^0([1-9][0-9]?)d$");
             const QRegularExpressionMatch formatMatch = numericFormat.match(format);
             if (!formatMatch.hasMatch() || formatMatch.captured(1).toInt() > 32)
             {
                 return QString("Unsupported numeric format in %1. Use zero padding such as "
-                               "{slice:02d} (up to 32 digits).")
+                               "{tile:02d} (up to 32 digits).")
                     .arg(match.captured(0));
             }
         }
@@ -163,11 +163,12 @@ QString RecordingFileNamer::Validate(const QString& fileNameTemplate,
     QString literalText = trimmedTemplate;
     literalText.remove(placeholderExpression);
     if (literalText.contains('{') || literalText.contains('}'))
-        return "Every curly bracket must form a supported placeholder such as {slice:02d}.";
+        return "Every curly bracket must form a supported placeholder such as {tile:04d}.";
 
     // Every custom name must vary by tile to prevent repeated runs from overwriting one another.
-    if (!placeholders.contains("slice") && !placeholders.contains("chunk"))
-        return "The file name template must contain {slice} (or {chunk}).";
+    if (!placeholders.contains("tile") && !placeholders.contains("slice") &&
+        !placeholders.contains("chunk"))
+        return "The file name template must contain {tile} (or {chunk}).";
     // Tiling 2 cannot be positioned in the session unless the first tiling has a known boundary.
     if (tilesInTilingTwo > 0 && tilesInTilingOne <= 0)
         return "Set Tiles in Tiling 1 before configuring Tiles in Tiling 2.";
@@ -175,8 +176,8 @@ QString RecordingFileNamer::Validate(const QString& fileNameTemplate,
     if (tilesInTilingOne > 0 && !placeholders.contains("acq"))
         return "The template must contain {acq} when a tiling tile count is configured.";
     if (storageFormat == SettingsGeneral::SpectralAndProcessed &&
-        !placeholders.contains("type"))
-        return "The template must contain {type} when both spectral and processed data are saved.";
+        !placeholders.contains("modality") && !placeholders.contains("type"))
+        return "The template must contain {modality} when both spectral and processed data are saved.";
 
     const QStringList labels = ParseAcquisitionLabels(acquisitionLabels);
     // Labels have no defined transition point when chunk grouping is disabled.
@@ -373,7 +374,6 @@ QString RecordingFileNamer::EscapeCsvField(QString value)
 
 QString RecordingFileNamer::ExpandFileName(const QString& outputType,
                                            const QString& extension,
-                                           const QString& remoteName,
                                            int chunkNumber,
                                            const QString& acquisitionLabel) const
 {
@@ -389,19 +389,16 @@ QString RecordingFileNamer::ExpandFileName(const QString& outputType,
         formattedName += expandedName.mid(sourceOffset, match.capturedStart() - sourceOffset);
         const QString variable = match.captured(1).toLower();
         const QString format = match.captured(2);
-        if (variable == "slice" || variable == "chunk")
+        if (variable == "tile" || variable == "slice" || variable == "chunk")
         {
-            const int width = format.isEmpty() ? 0 : format.mid(1, format.size() - 2).toInt();
-            formattedName += width > 0
-                                 ? QString("%1").arg(chunkNumber, width, 10, QChar('0'))
-                                 : QString::number(chunkNumber);
+            // Unformatted tile numbers default to four zero-padded digits, e.g. 0001.
+            const int width = format.isEmpty() ? 4 : format.mid(1, format.size() - 2).toInt();
+            formattedName += QString("%1").arg(chunkNumber, width, 10, QChar('0'));
         }
         else if (variable == "acq")
             formattedName += acquisitionLabel;
-        else if (variable == "type")
+        else if (variable == "modality" || variable == "type")
             formattedName += outputType;
-        else if (variable == "remote")
-            formattedName += remoteName;
         sourceOffset = match.capturedEnd();
     }
     formattedName += expandedName.mid(sourceOffset);

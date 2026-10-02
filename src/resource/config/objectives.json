@@ -66,6 +66,12 @@
 			"volt_x": 1550.0,
 			"volt_y": 1550.0,
 			"dispersion_compensation": "DispersionCompensation_SweptSource_LSM03_Air_NewBuild_12.txt"
+		},
+		{
+			"name": "SweptSource_LSM03_TL_9010_OIL",
+			"volt_x": 1550.0,
+			"volt_y": 1550.0,
+			"dispersion_compensation": "DispersionCompensation_TL_Coupler_Oil_Redo.txt"
 		}
    ]
 }

@@ -675,20 +675,20 @@ public:
         pushButtonChangeDatasetFolder->setText(QCoreApplication::translate("DialogSettings", "Change", nullptr));
         labelFileNameTemplate->setText(QCoreApplication::translate("DialogSettings", "File Name Template", nullptr));
 #if QT_CONFIG(tooltip)
-        lineEditFileNameTemplate->setToolTip(QCoreApplication::translate("DialogSettings", "Optional filename template used directly for recorded data. Use {slice} (or {slice:02d} for zero padding), {acq}, {type}, and {remote}. When saving spectral and processed data together, include {type}.", nullptr));
+        lineEditFileNameTemplate->setToolTip(QCoreApplication::translate("DialogSettings", "Optional filename template used directly for recorded data. Use {tile} (zero padded to 4 digits by default, e.g. 0001; use {tile:02d} for a different width), {acq}, and {modality}. When saving spectral and processed data together, include {modality}.", nullptr));
 #endif // QT_CONFIG(tooltip)
-        lineEditFileNameTemplate->setPlaceholderText(QCoreApplication::translate("DialogSettings", "sub-MF283_sample-slice{slice:04d}_acq-{acq}_{type}_OCT", nullptr));
+        lineEditFileNameTemplate->setPlaceholderText(QCoreApplication::translate("DialogSettings", "sub-MF283_sample-tile{tile}_acq-{acq}_{modality}_OCT", nullptr));
         labelStartChunk->setText(QCoreApplication::translate("DialogSettings", "Start Chunk", nullptr));
 #if QT_CONFIG(tooltip)
         checkBoxWriteRecordingJson->setToolTip(QCoreApplication::translate("DialogSettings", "Save one JSON metadata file for each recording session. Disable this to record data without creating a JSON file.", nullptr));
 #endif // QT_CONFIG(tooltip)
         checkBoxWriteRecordingJson->setText(QCoreApplication::translate("DialogSettings", "Write recording JSON metadata", nullptr));
 #if QT_CONFIG(tooltip)
-        spinBoxStartChunk->setToolTip(QCoreApplication::translate("DialogSettings", "First value substituted for {slice} or {chunk} when a recording session starts. Use a value greater than 1 when resuming an interrupted acquisition.", nullptr));
+        spinBoxStartChunk->setToolTip(QCoreApplication::translate("DialogSettings", "First value substituted for {tile} or {chunk} when a recording session starts. Use a value greater than 1 when resuming an interrupted acquisition.", nullptr));
 #endif // QT_CONFIG(tooltip)
         labelTilesInTiling1->setText(QCoreApplication::translate("DialogSettings", "Tiles in Tiling 1", nullptr));
 #if QT_CONFIG(tooltip)
-        spinBoxTilesInTiling1->setToolTip(QCoreApplication::translate("DialogSettings", "After this many tiles, Tiling 2 starts with {slice} reset to 1 and {acq} advanced. Zero disables tiling boundaries.", nullptr));
+        spinBoxTilesInTiling1->setToolTip(QCoreApplication::translate("DialogSettings", "After this many tiles, Tiling 2 starts with {tile} reset to 1 and {acq} advanced. Zero disables tiling boundaries.", nullptr));
 #endif // QT_CONFIG(tooltip)
         spinBoxTilesInTiling1->setSpecialValueText(QCoreApplication::translate("DialogSettings", "No automatic reset", nullptr));
         labelTilesInTiling2->setText(QCoreApplication::translate("DialogSettings", "Tiles in Tiling 2", nullptr));
@@ -701,7 +701,7 @@ public:
         lineEditAcquisitionLabels->setToolTip(QCoreApplication::translate("DialogSettings", "Optional semicolon-separated labels used by {acq}, one label per acquisition group.", nullptr));
 #endif // QT_CONFIG(tooltip)
         lineEditAcquisitionLabels->setPlaceholderText(QCoreApplication::translate("DialogSettings", "normal0deg; normal90deg", nullptr));
-        labelFileNameTemplateHelp->setText(QCoreApplication::translate("DialogSettings", "Start Chunk controls the first {slice} value in a resumed recording. filenames.csv records each created data filename and its creation timestamp; it also records the associated recording-session JSON when JSON output is enabled.", nullptr));
+        labelFileNameTemplateHelp->setText(QCoreApplication::translate("DialogSettings", "Start Chunk controls the first {tile} value in a resumed recording. filenames.csv records each created data filename and its creation timestamp; it also records the associated recording-session JSON when JSON output is enabled.", nullptr));
         groupBoxMapOutput->setTitle(QCoreApplication::translate("DialogSettings", "Map Saving", nullptr));
         checkBoxSave2DMapOnly->setText(QCoreApplication::translate("DialogSettings", "Save 2D maps only (for 3D scan)", nullptr));
         checkBoxUseSurfaceFinding->setText(QCoreApplication::translate("DialogSettings", "Use surface finding for pre-processing", nullptr));

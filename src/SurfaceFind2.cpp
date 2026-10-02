@@ -63,6 +63,9 @@ void SurfaceFind2D(float* data_in, float* surface_out, int nDimX, int nDimY, int
     static int nCnt = 150;
     bool bToSave = (nCnt == 150);
 
+    qDebug() << "Surface Finding: ";
+    qDebug() << "nDimX: " << nDimX << "; nDimY: " << nDimY << "; nStart: " << nStart << "; nEnd: " << nEnd << "; RefineRange: " << refine_range;
+
     // for tilted angle, change refine_range to 150
     float* data = new float[nDimX*nDimY];
     SmoothFilter2D(data_in, data, nDimX, nDimY, 5); //original call to SmoothFilter2D

@@ -137,7 +137,7 @@ protected slots:
     void ResetFileNumberCount()
     {
         m_nFileNumberCount = -1; // Sentinel causing the next recording to restart file numbering.
-        m_recordingFileNamer.StartSession(); // Restart `{slice}` at the configured resume value.
+        m_recordingFileNamer.StartSession(); // Restart `{tile}` at the configured resume value.
     }
     void OnScanRequestedFromClient(bool b2ndAngle = false); // Starts a network-requested scan angle.
     void RepeatLastScan(); // Replays the most recently configured scan.
@@ -158,7 +158,6 @@ private:
                                             int storageFormat,
                                             bool save12BitRaw,
                                             bool compression,
-                                            const QString& remoteName,
                                             qlonglong firstLegacyNumber,
                                             int plannedUnits) const;
     /// Shows all collision details in an always-visible scrollable text box.

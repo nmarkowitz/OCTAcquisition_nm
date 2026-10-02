@@ -866,7 +866,6 @@ QStringList MainWindow::FindRecordingNameCollisions(const QString& datasetDirect
                                                     int storageFormat,
                                                     bool save12BitRaw,
                                                     bool compression,
-                                                    const QString& remoteName,
                                                     qlonglong firstLegacyNumber,
                                                     int plannedUnits) const
 {
@@ -895,7 +894,7 @@ QStringList MainWindow::FindRecordingNameCollisions(const QString& datasetDirect
         if (useCustomNames)
         {
             const RecordingFileNames names = previewNamer.NextFileNames(
-                storageFormat, save12BitRaw, remoteName);
+                storageFormat, save12BitRaw);
             if (!names.processedFileName.isEmpty())
                 processedName = names.processedFileName;
             if (!names.spectralFileName.isEmpty())
@@ -1223,7 +1222,6 @@ void MainWindow::OnRecord(bool bManualStart)
             nDataFormat,
             map["Save12BitRaw"].toBool(),
             map["Compression"].toBool(),
-            fn_extra,
             nNum,
             plannedUnits);
         if (!collisions.isEmpty())
@@ -1245,8 +1243,7 @@ void MainWindow::OnRecord(bool bManualStart)
         // Increment the custom counter once even when the selected storage format writes two files.
         customNames = m_recordingFileNamer.NextFileNames(
             nDataFormat,
-            map["Save12BitRaw"].toBool(),
-            fn_extra);
+            map["Save12BitRaw"].toBool());
         qDebug() << "Custom recording name: acquisition" << customNames.acquisitionNumber
                  << customNames.acquisitionLabel << "chunk" << customNames.chunkNumber;
     }
