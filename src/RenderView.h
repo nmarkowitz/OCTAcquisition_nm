@@ -46,7 +46,8 @@ public slots:
     void SetImageWindowRange(double dMin, double dMax, bool bSendSignal = true);
     void SetImageWindowRangeMin(double val);
     void SetImageWindowRangeMax(double val);
-    void OnSurfaceFindingDataAvailable(const float* data, int nsize, int offset, int depth);
+    // void OnSurfaceFindingDataAvailable(const float* data, int nsize, int offset, int depth);
+    void OnSurfaceFindingDataAvailable(const QVector<float>& data, int nsize, int offset, int depth);
 
 protected Q_SLOTS:
 

@@ -60,7 +60,7 @@ signals:
     void Error(const QString& msg);
     void MapsSaved(const QStringList& filenames, qlonglong m_scanId);
     void MapSavingRequested();
-    void SurfaceFindingDataAvailable(const float*, int, int, int);
+    void SurfaceFindingDataAvailable(const QVector<float>&, int, int, int);
 
 public slots:
     void WriteProcessedMaps();

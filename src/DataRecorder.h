@@ -15,6 +15,7 @@
 #include <QMutex>
 // Associate each scan identifier with its asynchronous map processor.
 #include <QMap>
+#include <QVector>
 // Host the pool of map-processing worker threads.
 #include <QThread>
 // Write packed 12-bit raw digitizer frames when that output option is selected.
@@ -60,7 +61,8 @@ signals:
     void NiftiFileReadyForCompression(const QString& sourceFilename,
                                       const QString& finalFilename,
                                       bool rawData);
-    void SurfaceFindingDataAvailable(const float* data, int nsize, int offset, int depth); // Relays surface results.
+    //void SurfaceFindingDataAvailable(const float* data, int nsize, int offset, int depth); // Relays surface results.
+    void SurfaceFindingDataAvailable(const QVector<float>& data, int nsize, int offset, int depth); // Relays surface results.
     void MapsSaved(const QStringList& filenames); // Publishes derived map paths.
     void StopRequested(); // Queues writer closure onto this recorder object's thread.
 

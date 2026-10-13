@@ -471,7 +471,9 @@ void DataRecorder::FillBuffer(const float *data, int data_size, int frame_number
         connect(mp, SIGNAL(Error(QString)), SIGNAL(Error(QString)));
         connect(mp, SIGNAL(MapsSaved(QStringList,qlonglong)), SIGNAL(MapsSaved(QStringList)));
         connect(mp, SIGNAL(MapsSaved(QStringList,qlonglong)), SLOT(OnMapSaved(QStringList,qlonglong))); //, Qt::QueuedConnection);
-        connect(mp, SIGNAL(SurfaceFindingDataAvailable(const float*,int,int,int)), SIGNAL(SurfaceFindingDataAvailable(const float*,int,int,int)));
+        //connect(mp, SIGNAL(SurfaceFindingDataAvailable(const float*,int,int,int)), SIGNAL(SurfaceFindingDataAvailable(const float*,int,int,int)));
+        connect(mp, SIGNAL(SurfaceFindingDataAvailable(QVector<float>,int,int,int)),
+                SIGNAL(SurfaceFindingDataAvailable(QVector<float>,int,int,int)));
         m_mapProcessors[scan_id] = mp; // Establish ownership/lookup before asynchronous work begins.
         mp->m_scanId = scan_id; // Preserve correlation in completion callbacks.
         mp->m_strFilename = m_strFilename; // Base filename used for derived output maps.

@@ -72,6 +72,7 @@ void SurfaceFind2D(float* data_in, float* surface_out, int nDimX, int nDimY, int
     //SmoothFilter2D(data_in, data, nDimX, nDimY, 25);
     // find diff
     float* diff = new float[nDimX*nDimY];
+    memset(diff, 0, sizeof(float)*nDimX); // Row 0 has no previous row; keep it out of the max search.
     for (int i = 0; i < nDimX; i++)
     {
         for (int j = 1; j < nDimY; j++)

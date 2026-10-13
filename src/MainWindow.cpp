@@ -184,8 +184,14 @@ MainWindow::MainWindow(QWidget *parent) :
             Qt::QueuedConnection);
     connect(m_dataRecorder, SIGNAL(Stopped()), SLOT(OnRecorderStopped()), Qt::QueuedConnection);
     connect(m_dataRecorder, SIGNAL(Processed3DDataSaved(QString)), SLOT(On3DDataSaved(QString)), Qt::QueuedConnection);
-    connect(m_dataRecorder, SIGNAL(SurfaceFindingDataAvailable(const float*,int,int,int)), ui->widgetView,
+    /*
+     * connect(m_dataRecorder, SIGNAL(SurfaceFindingDataAvailable(const float*,int,int,int)), ui->widgetView,
             SLOT(OnSurfaceFindingDataAvailable(const float*,int,int,int)), Qt::QueuedConnection);
+
+    */
+    qRegisterMetaType<QVector<float> >("QVector<float>"); // Needed for queued string-based connections.
+    connect(m_dataRecorder, SIGNAL(SurfaceFindingDataAvailable(QVector<float>,int,int,int)), ui->widgetView,
+            SLOT(OnSurfaceFindingDataAvailable(QVector<float>,int,int,int)), Qt::QueuedConnection);
     connect(m_dataRecorder, SIGNAL(MapsSaved(QStringList)), SLOT(On2DMapsSaved(QStringList)), Qt::QueuedConnection);
 
     // Create an independent raw recorder whose completion forms the barrier's second recorder input.

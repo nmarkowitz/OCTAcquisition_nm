@@ -522,6 +522,27 @@ void MapProcessor::ProcessFrame(int nFrame)
     const int surfaceOffset = -m_nSurfaceFindingOffset;
     const int projectionDepth = m_nSurfaceFindingDepth;
 
+    // Sets [projectionStart, projectionEnd) for one column from the detected surface. Falls back to
+    // a fixed window of `projectionDepth` samples when the surface is invalid or leaves no samples,
+    // which would otherwise divide by zero/negative counts and skip the cropped slab.
+    auto setSurfaceWindow = [&](int xIndex)
+    {
+        const float surfaceDepth = surface[xIndex];
+        if (surfaceDepth >= 0 && surfaceDepth < processedDepth)
+            projectionEnd = static_cast<int>(surfaceDepth) + surfaceOffset;
+        else
+            projectionEnd = processedDepth - 50;
+        projectionStart = qMax(0, projectionEnd - projectionDepth);
+        if (projectionEnd > processedDepth)
+            projectionEnd = processedDepth - 1;
+
+        if (projectionEnd <= projectionStart)
+        {
+            projectionEnd = processedDepth - 50;
+            projectionStart = qMax(0, projectionEnd - projectionDepth);
+        }
+    };
+
     // One cropped axial slice contains every frame/X position and all stored complex components.
     const qlonglong croppedSliceValueCount =
         m_nX * m_nFrames * (m_bOutputComplex ? (m_bDualSource ? 4 : 2) : 1);
@@ -543,7 +564,11 @@ void MapProcessor::ProcessFrame(int nFrame)
 
         // Publish the detected surface for display. The visible overlay uses zero display offset,
         // while projections below apply `surfaceOffset` internally.
-        emit SurfaceFindingDataAvailable(surface, m_nX, 0, projectionDepth);
+        //emit SurfaceFindingDataAvailable(surface, m_nX, 0, projectionDepth);
+        // Emit an owned copy: the receiver runs later on other threads, after `surface` is freed.
+        QVector<float> surfaceCopy(m_nX);
+        memcpy(surfaceCopy.data(), surface, sizeof(float) * m_nX);
+        emit SurfaceFindingDataAvailable(surfaceCopy, m_nX, m_nSurfaceFindingOffset, projectionDepth);
     }
 
     // Calculate the ordinary AIP/MIP and optional surface-relative crop one lateral column at a time.
@@ -556,6 +581,7 @@ void MapProcessor::ProcessFrame(int nFrame)
         // Replace the fixed projection interval with the detected, offset surface interval.
         if (m_bUseSurfaceFinding)
         {
+            /*
             // Reject an invalid detector result by falling back to the fixed projection endpoint.
             if (surface[xIndex] >= 0 && surface[xIndex] < processedDepth)
                 projectionEnd = static_cast<int>(surface[xIndex]) + surfaceOffset;
@@ -565,6 +591,8 @@ void MapProcessor::ProcessFrame(int nFrame)
             projectionStart = qMax(0, projectionEnd - projectionDepth);
             if (projectionEnd > processedDepth)
                 projectionEnd = processedDepth - 1;
+            */
+            setSurfaceWindow(xIndex);
 
             // Save the unshifted detected depth, not the offset projection boundary.
             if (m_bSaveSurfaceFinding)
@@ -658,6 +686,7 @@ void MapProcessor::ProcessFrame(int nFrame)
             double summedRetardanceDegrees = 0.0;
 
             // Recreate the same surface-relative interval used for intensity projections.
+            /*
             if (m_bUseSurfaceFinding)
             {
                 if (surface[xIndex] >= 0 && surface[xIndex] < processedDepth)
@@ -668,6 +697,9 @@ void MapProcessor::ProcessFrame(int nFrame)
                 if (projectionEnd > processedDepth)
                     projectionEnd = processedDepth - 1;
             }
+            */
+            if (m_bUseSurfaceFinding)
+                setSurfaceWindow(xIndex);
 
             // Convert each source's complex value to magnitude, then convert their angular ratio
             // from radians to degrees before accumulating through depth.
@@ -701,6 +733,7 @@ void MapProcessor::ProcessFrame(int nFrame)
         for (int xIndex = 0; xIndex < m_nX; ++xIndex)
         {
             // Recreate the projection interval for this X column when a surface is available.
+            /*
             if (m_bUseSurfaceFinding)
             {
                 if (surface[xIndex] >= 0 && surface[xIndex] < processedDepth)
@@ -711,6 +744,9 @@ void MapProcessor::ProcessFrame(int nFrame)
                 if (projectionEnd > processedDepth)
                     projectionEnd = processedDepth - 1;
             }
+            */
+            if (m_bUseSurfaceFinding)
+                setSurfaceWindow(xIndex);
 
             // Calculate half the phase difference between sources at every selected depth.
             for (int depthIndex = projectionStart; depthIndex < projectionEnd; ++depthIndex)

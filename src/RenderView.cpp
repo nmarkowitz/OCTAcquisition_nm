@@ -296,9 +296,20 @@ void RenderView::OnSurfaceFocusDataAvailable(float *data, int nsize, int nStart,
     update();
 }
 
-void RenderView::OnSurfaceFindingDataAvailable(const float *data, int nsize, int offset, int depth)
+// void RenderView::OnSurfaceFindingDataAvailable(const float *data, int nsize, int offset, int depth)
+// {
+//     if (data == NULL)
+//         return;
+
+//     int dim[3];
+//     m_imageData2DOverlay->GetDimensions(dim);
+//     char* ptr = (char*)m_imageData2DOverlay->GetScalarPointer();
+//     memset(ptr, 0, dim[0]*dim[1]);
+//      for (int i = 0; i < nsize; i++)
+
+void RenderView::OnSurfaceFindingDataAvailable(const QVector<float>& data, int nsize, int offset, int depth)
 {
-    if (data == NULL)
+    if (data.isEmpty())
         return;
 
     int dim[3];
@@ -306,7 +317,10 @@ void RenderView::OnSurfaceFindingDataAvailable(const float *data, int nsize, int
     char* ptr = (char*)m_imageData2DOverlay->GetScalarPointer();
     memset(ptr, 0, dim[0]*dim[1]);
 
-    for (int i = 0; i < nsize; i++)
+    // A queued result can arrive after the overlay was resized for a narrower scan; never write
+    // past the overlay row width.
+    const int count = qMin(qMin(nsize, data.size()), dim[0]);
+    for (int i = 0; i < count; i++)
     {
 //        qDebug() << data[i] << dim[1];
         int n = (int)data[i];
