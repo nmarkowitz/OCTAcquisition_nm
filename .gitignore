@@ -13,3 +13,14 @@ src/debug
 src/release
 src/release/
 *.obj
+
+# Sapera SDK: only the import libs and headers needed by OCT.pro are tracked
+sw/Sapera.zip
+sw/Sapera/*
+!sw/Sapera/Lib/
+sw/Sapera/Lib/*
+!sw/Sapera/Lib/Win64/
+!sw/Sapera/Include/
+!sw/Sapera/Classes/
+sw/Sapera/Classes/*
+!sw/Sapera/Classes/Basic/
