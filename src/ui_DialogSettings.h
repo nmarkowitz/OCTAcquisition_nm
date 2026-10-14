@@ -50,6 +50,8 @@ public:
     QLabel *labelExportFolder;
     QLabel *labelExportSliceDirection;
     QPushButton *pushButtonChangeDatasetFolder;
+    QLabel *labelStartAtSlice;
+    QSpinBox *spinBoxStartAtSlice;
     QLabel *labelFileNameTemplate;
     QLineEdit *lineEditFileNameTemplate;
     QLabel *labelStartChunk;
@@ -160,7 +162,7 @@ public:
         checkBoxSaveComplexData = new QCheckBox(groupBox);
         checkBoxSaveComplexData->setObjectName(QString::fromUtf8("checkBoxSaveComplexData"));
 
-        gridLayout->addWidget(checkBoxSaveComplexData, 11, 1, 1, 1);
+        gridLayout->addWidget(checkBoxSaveComplexData, 12, 1, 1, 1);
 
         lineEditDatasetFolder = new QLineEdit(groupBox);
         lineEditDatasetFolder->setObjectName(QString::fromUtf8("lineEditDatasetFolder"));
@@ -175,7 +177,7 @@ public:
         label_5 = new QLabel(groupBox);
         label_5->setObjectName(QString::fromUtf8("label_5"));
 
-        gridLayout->addWidget(label_5, 10, 0, 1, 1);
+        gridLayout->addWidget(label_5, 11, 0, 1, 1);
 
         comboBoxStorageFormat = new QComboBox(groupBox);
         comboBoxStorageFormat->addItem(QString());
@@ -184,7 +186,7 @@ public:
         comboBoxStorageFormat->setObjectName(QString::fromUtf8("comboBoxStorageFormat"));
         comboBoxStorageFormat->setFocusPolicy(Qt::ClickFocus);
 
-        gridLayout->addWidget(comboBoxStorageFormat, 10, 1, 1, 2);
+        gridLayout->addWidget(comboBoxStorageFormat, 11, 1, 1, 2);
 
         comboBoxExportSliceDirection = new QComboBox(groupBox);
         comboBoxExportSliceDirection->addItem(QString());
@@ -203,12 +205,12 @@ public:
         checkBoxOpenImageViewer = new QCheckBox(groupBox);
         checkBoxOpenImageViewer->setObjectName(QString::fromUtf8("checkBoxOpenImageViewer"));
 
-        gridLayout->addWidget(checkBoxOpenImageViewer, 15, 0, 1, 2);
+        gridLayout->addWidget(checkBoxOpenImageViewer, 16, 0, 1, 2);
 
         checkBoxCompression = new QCheckBox(groupBox);
         checkBoxCompression->setObjectName(QString::fromUtf8("checkBoxCompression"));
 
-        gridLayout->addWidget(checkBoxCompression, 13, 1, 1, 2);
+        gridLayout->addWidget(checkBoxCompression, 14, 1, 1, 2);
 
         lineEditExportFolder = new QLineEdit(groupBox);
         lineEditExportFolder->setObjectName(QString::fromUtf8("lineEditExportFolder"));
@@ -218,7 +220,7 @@ public:
         checkBoxSave12BitData = new QCheckBox(groupBox);
         checkBoxSave12BitData->setObjectName(QString::fromUtf8("checkBoxSave12BitData"));
 
-        gridLayout->addWidget(checkBoxSave12BitData, 12, 1, 1, 1);
+        gridLayout->addWidget(checkBoxSave12BitData, 13, 1, 1, 1);
 
         labelExportFolder = new QLabel(groupBox);
         labelExportFolder->setObjectName(QString::fromUtf8("labelExportFolder"));
@@ -235,6 +237,17 @@ public:
 
         gridLayout->addWidget(pushButtonChangeDatasetFolder, 0, 2, 1, 1);
 
+        labelStartAtSlice = new QLabel(groupBox);
+        labelStartAtSlice->setObjectName(QString::fromUtf8("labelStartAtSlice"));
+
+        gridLayout->addWidget(labelStartAtSlice, 5, 0, 1, 1);
+
+        spinBoxStartAtSlice = new QSpinBox(groupBox);
+        spinBoxStartAtSlice->setObjectName(QString::fromUtf8("spinBoxStartAtSlice"));
+        spinBoxStartAtSlice->setMaximum(99999);
+
+        gridLayout->addWidget(spinBoxStartAtSlice, 5, 1, 1, 2);
+
         labelFileNameTemplate = new QLabel(groupBox);
         labelFileNameTemplate->setObjectName(QString::fromUtf8("labelFileNameTemplate"));
 
@@ -249,13 +262,13 @@ public:
         labelStartChunk = new QLabel(groupBox);
         labelStartChunk->setObjectName(QString::fromUtf8("labelStartChunk"));
 
-        gridLayout->addWidget(labelStartChunk, 5, 0, 1, 1);
+        gridLayout->addWidget(labelStartChunk, 6, 0, 1, 1);
 
         checkBoxWriteRecordingJson = new QCheckBox(groupBox);
         checkBoxWriteRecordingJson->setObjectName(QString::fromUtf8("checkBoxWriteRecordingJson"));
         checkBoxWriteRecordingJson->setChecked(true);
 
-        gridLayout->addWidget(checkBoxWriteRecordingJson, 14, 1, 1, 2);
+        gridLayout->addWidget(checkBoxWriteRecordingJson, 15, 1, 1, 2);
 
         spinBoxStartChunk = new QSpinBox(groupBox);
         spinBoxStartChunk->setObjectName(QString::fromUtf8("spinBoxStartChunk"));
@@ -263,45 +276,45 @@ public:
         spinBoxStartChunk->setMaximum(999999);
         spinBoxStartChunk->setValue(1);
 
-        gridLayout->addWidget(spinBoxStartChunk, 5, 1, 1, 2);
+        gridLayout->addWidget(spinBoxStartChunk, 6, 1, 1, 2);
 
         labelTilesInTiling1 = new QLabel(groupBox);
         labelTilesInTiling1->setObjectName(QString::fromUtf8("labelTilesInTiling1"));
 
-        gridLayout->addWidget(labelTilesInTiling1, 6, 0, 1, 1);
+        gridLayout->addWidget(labelTilesInTiling1, 7, 0, 1, 1);
 
         spinBoxTilesInTiling1 = new QSpinBox(groupBox);
         spinBoxTilesInTiling1->setObjectName(QString::fromUtf8("spinBoxTilesInTiling1"));
         spinBoxTilesInTiling1->setMaximum(999999);
 
-        gridLayout->addWidget(spinBoxTilesInTiling1, 6, 1, 1, 2);
+        gridLayout->addWidget(spinBoxTilesInTiling1, 7, 1, 1, 2);
 
         labelTilesInTiling2 = new QLabel(groupBox);
         labelTilesInTiling2->setObjectName(QString::fromUtf8("labelTilesInTiling2"));
 
-        gridLayout->addWidget(labelTilesInTiling2, 7, 0, 1, 1);
+        gridLayout->addWidget(labelTilesInTiling2, 8, 0, 1, 1);
 
         spinBoxTilesInTiling2 = new QSpinBox(groupBox);
         spinBoxTilesInTiling2->setObjectName(QString::fromUtf8("spinBoxTilesInTiling2"));
         spinBoxTilesInTiling2->setMaximum(999999);
 
-        gridLayout->addWidget(spinBoxTilesInTiling2, 7, 1, 1, 2);
+        gridLayout->addWidget(spinBoxTilesInTiling2, 8, 1, 1, 2);
 
         labelAcquisitionLabels = new QLabel(groupBox);
         labelAcquisitionLabels->setObjectName(QString::fromUtf8("labelAcquisitionLabels"));
 
-        gridLayout->addWidget(labelAcquisitionLabels, 8, 0, 1, 1);
+        gridLayout->addWidget(labelAcquisitionLabels, 9, 0, 1, 1);
 
         lineEditAcquisitionLabels = new QLineEdit(groupBox);
         lineEditAcquisitionLabels->setObjectName(QString::fromUtf8("lineEditAcquisitionLabels"));
 
-        gridLayout->addWidget(lineEditAcquisitionLabels, 8, 1, 1, 2);
+        gridLayout->addWidget(lineEditAcquisitionLabels, 9, 1, 1, 2);
 
         labelFileNameTemplateHelp = new QLabel(groupBox);
         labelFileNameTemplateHelp->setObjectName(QString::fromUtf8("labelFileNameTemplateHelp"));
         labelFileNameTemplateHelp->setWordWrap(true);
 
-        gridLayout->addWidget(labelFileNameTemplateHelp, 9, 0, 1, 3);
+        gridLayout->addWidget(labelFileNameTemplateHelp, 10, 0, 1, 3);
 
 
         verticalLayout->addWidget(groupBox);
@@ -679,27 +692,32 @@ public:
         labelExportFolder->setText(QCoreApplication::translate("DialogSettings", "Export Folder", nullptr));
         labelExportSliceDirection->setText(QCoreApplication::translate("DialogSettings", "One Click Export Slice Direction", nullptr));
         pushButtonChangeDatasetFolder->setText(QCoreApplication::translate("DialogSettings", "Change", nullptr));
+        labelStartAtSlice->setText(QCoreApplication::translate("DialogSettings", "Start at Slice", nullptr));
+#if QT_CONFIG(tooltip)
+        spinBoxStartAtSlice->setToolTip(QCoreApplication::translate("DialogSettings", "One-time override for the next Record: its first tile is tile Start Chunk of this slice. Use it for a new sample (1) or a deliberate redo. Cleared once recording starts; when off, recording continues after the last tile in filenames.csv.", nullptr));
+#endif // QT_CONFIG(tooltip)
+        spinBoxStartAtSlice->setSpecialValueText(QCoreApplication::translate("DialogSettings", "Continue from filenames.csv", nullptr));
         labelFileNameTemplate->setText(QCoreApplication::translate("DialogSettings", "File Name Template", nullptr));
 #if QT_CONFIG(tooltip)
-        lineEditFileNameTemplate->setToolTip(QCoreApplication::translate("DialogSettings", "Optional filename template used directly for recorded data. Use {tile} (zero padded to 4 digits by default, e.g. 0001; use {tile:02d} for a different width), {acq}, and {modality}. When saving spectral and processed data together, include {modality}.", nullptr));
+        lineEditFileNameTemplate->setToolTip(QCoreApplication::translate("DialogSettings", "Optional descriptive name recorded in filenames.csv next to each spectral_####.nii file (data files are always numbered). Use {tile} (zero padded to 4 digits by default; {tile:05d} for 5), {slice}, {acq}, and {modality}. With tiling tile counts set, include {slice} and {acq}. When saving spectral and processed data together, include {modality}.", nullptr));
 #endif // QT_CONFIG(tooltip)
-        lineEditFileNameTemplate->setPlaceholderText(QCoreApplication::translate("DialogSettings", "sub-MF283_sample-tile{tile}_acq-{acq}_{modality}_OCT", nullptr));
+        lineEditFileNameTemplate->setPlaceholderText(QCoreApplication::translate("DialogSettings", "sub-I58_slab-01_acq-{acq}_tile-{tile:05d}_slice-{slice:04d}_OCT", nullptr));
         labelStartChunk->setText(QCoreApplication::translate("DialogSettings", "Start Chunk", nullptr));
 #if QT_CONFIG(tooltip)
         checkBoxWriteRecordingJson->setToolTip(QCoreApplication::translate("DialogSettings", "Save one JSON metadata file for each recording session. Disable this to record data without creating a JSON file.", nullptr));
 #endif // QT_CONFIG(tooltip)
         checkBoxWriteRecordingJson->setText(QCoreApplication::translate("DialogSettings", "Write recording JSON metadata", nullptr));
 #if QT_CONFIG(tooltip)
-        spinBoxStartChunk->setToolTip(QCoreApplication::translate("DialogSettings", "First value substituted for {tile} or {chunk} when a recording session starts. Use a value greater than 1 when resuming an interrupted acquisition.", nullptr));
+        spinBoxStartChunk->setToolTip(QCoreApplication::translate("DialogSettings", "Tile within the slice where Start at Slice begins, counting Tiling 1 tiles first (Tiles in Tiling 1 + 1 is the first tile of Tiling 2). Without tilings it is the first {tile} of each Record. Reset to 1 once used with Start at Slice.", nullptr));
 #endif // QT_CONFIG(tooltip)
         labelTilesInTiling1->setText(QCoreApplication::translate("DialogSettings", "Tiles in Tiling 1", nullptr));
 #if QT_CONFIG(tooltip)
-        spinBoxTilesInTiling1->setToolTip(QCoreApplication::translate("DialogSettings", "After this many tiles, Tiling 2 starts with {tile} reset to 1 and {acq} advanced. Zero disables tiling boundaries.", nullptr));
+        spinBoxTilesInTiling1->setToolTip(QCoreApplication::translate("DialogSettings", "Tiles of the first acquisition (normal) per slice. After this many tiles, Tiling 2 starts with {tile} reset to 1 and {acq} advanced; after Tiling 2 the next slice starts. Must equal opticstream grid_size_x_normal x grid_size_y. Zero disables slices and tilings.", nullptr));
 #endif // QT_CONFIG(tooltip)
         spinBoxTilesInTiling1->setSpecialValueText(QCoreApplication::translate("DialogSettings", "No automatic reset", nullptr));
         labelTilesInTiling2->setText(QCoreApplication::translate("DialogSettings", "Tiles in Tiling 2", nullptr));
 #if QT_CONFIG(tooltip)
-        spinBoxTilesInTiling2->setToolTip(QCoreApplication::translate("DialogSettings", "Expected tiles in the second mosaic tiling. This can differ from Tiling 1.", nullptr));
+        spinBoxTilesInTiling2->setToolTip(QCoreApplication::translate("DialogSettings", "Tiles of the second acquisition (tilted) per slice. Must equal opticstream grid_size_x_tilted x grid_size_y (or grid_size_y_tilted).", nullptr));
 #endif // QT_CONFIG(tooltip)
         spinBoxTilesInTiling2->setSpecialValueText(QCoreApplication::translate("DialogSettings", "Not configured", nullptr));
         labelAcquisitionLabels->setText(QCoreApplication::translate("DialogSettings", "Acquisition Labels", nullptr));
@@ -707,7 +725,7 @@ public:
         lineEditAcquisitionLabels->setToolTip(QCoreApplication::translate("DialogSettings", "Optional semicolon-separated labels used by {acq}, one label per acquisition group.", nullptr));
 #endif // QT_CONFIG(tooltip)
         lineEditAcquisitionLabels->setPlaceholderText(QCoreApplication::translate("DialogSettings", "normal0deg; normal90deg", nullptr));
-        labelFileNameTemplateHelp->setText(QCoreApplication::translate("DialogSettings", "Start Chunk controls the first {tile} value in a resumed recording. filenames.csv records each created data filename and its creation timestamp; it also records the associated recording-session JSON when JSON output is enabled.", nullptr));
+        labelFileNameTemplateHelp->setText(QCoreApplication::translate("DialogSettings", "Data files are named spectral_####; numbers are never reused, even after files are deleted. filenames.csv records each file with its descriptive name, number, slice, acquisition label, tile, creation time and recording-session JSON. Keep filenames.csv when deleting spectral files: recording continues after its last tile.", nullptr));
         groupBoxMapOutput->setTitle(QCoreApplication::translate("DialogSettings", "Map Saving", nullptr));
         checkBoxSave2DMapOnly->setText(QCoreApplication::translate("DialogSettings", "Save 2D maps only (for 3D scan)", nullptr));
         checkBoxUseSurfaceFinding->setText(QCoreApplication::translate("DialogSettings", "Use surface finding for pre-processing", nullptr));

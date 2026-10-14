@@ -64,6 +64,7 @@ MainWindow::MainWindow(QWidget *parent) :
     m_bShow1DView(false),
     m_nVolumesToSave(0),
     m_nFileNumberCount(-1),
+    m_bClearStartOverride(false),
     m_bAutoTransferData(false),
     m_bMaxFrameReached(false),
     m_bScanRequestedFromClient(false),
@@ -611,12 +612,24 @@ void MainWindow::LogCompletedRecordingFile(const QString& filename)
         if (!creationTime.isValid())
             creationTime = QDateTime::currentDateTimeUtc();
 
+        FileNameMappingRow row;
+        row.rawName = completedFile.fileName();
+        row.descName = mapping.value("descname").toString();
+        // Compression publishes `.nii.gz`; keep the descriptive name's extension consistent.
+        if (!row.descName.isEmpty() && row.rawName.endsWith(".nii.gz", Qt::CaseInsensitive) &&
+            row.descName.endsWith(".nii", Qt::CaseInsensitive))
+            row.descName += ".gz";
+        row.number = mapping.value("number", 0).toLongLong();
+        row.slice = mapping.value("slice", 0).toInt();
+        row.acq = mapping.value("acq").toString();
+        row.tile = mapping.value("tile", 0).toInt();
+        row.dateTime = creationTime.toUTC().toString(Qt::ISODateWithMs);
+        row.json = mapping.value("json").toString();
+
         QString mappingError;
         if (!RecordingFileNamer::UpdateFileNameMapping(
                 completedFile.absolutePath(),
-                completedFile.fileName(),
-                creationTime.toUTC().toString(Qt::ISODateWithMs),
-                mapping["json"].toString(),
+                row,
                 &mappingError))
         {
             qWarning() << mappingError;
@@ -624,6 +637,49 @@ void MainWindow::LogCompletedRecordingFile(const QString& filename)
             m_dlgMessage->show();
         }
     }
+}
+
+bool MainWindow::StartRecordingPosition(bool* usedStartOverride)
+{
+    *usedStartOverride = false;
+    const QString datasetFolder = Global::mSettingsGeneral["DatasetFolder"].toString();
+    const int startChunk = qMax(1, Global::mSettingsGeneral.value("StartChunk", 1).toInt());
+
+    // An explicit Start at Slice is a deliberate redo or a new sample; it applies to one session.
+    const int startSlice = Global::mSettingsGeneral.value("StartAtSlice", 0).toInt();
+    if (startSlice > 0)
+    {
+        m_recordingFileNamer.StartSession(startSlice, startChunk);
+        *usedStartOverride = true;
+        return true;
+    }
+
+    // Otherwise continue after the last tile recorded here, surviving Stop, restarts and deletions.
+    const RecordedTilePosition last = RecordingFileNamer::FindLastRecordedPosition(datasetFolder);
+    if (last.valid)
+    {
+        if (m_recordingFileNamer.StartSessionAfter(last))
+            return true;
+        QMessageBox::warning(
+            this, "Record",
+            QString("The last tile in filenames.csv (number %1, slice %2) has acquisition label "
+                    "'%3', which is not one of the Acquisition Labels in Settings. Fix the labels, "
+                    "or set Start at Slice to choose where this recording starts.")
+                .arg(last.number).arg(last.slice).arg(last.acq));
+        return false;
+    }
+
+    // Without tilings there are no slices to keep in step with opticstream.
+    if (!m_recordingFileNamer.UsesTilings())
+    {
+        m_recordingFileNamer.StartSession(1, startChunk);
+        return true;
+    }
+    QMessageBox::warning(
+        this, "Record",
+        "This dataset folder has no tile positions in filenames.csv yet. Set Start at Slice in "
+        "Settings (1 for a new sample) so slice numbers match opticstream.");
+    return false;
 }
 
 void MainWindow::OnCompressedNiftiReady(const QString& filename, bool rawData)
@@ -891,37 +947,24 @@ QStringList MainWindow::FindRecordingNameCollisions(const QString& datasetDirect
     }
 
     QSet<QString> collisions;
-    RecordingFileNamer previewNamer = m_recordingFileNamer;
-    const bool useCustomNames = previewNamer.IsEnabled();
     for (int unit = 0; unit < qMax(1, plannedUnits); ++unit)
     {
         QStringList proposedNames;
         QString processedName;
-        if (useCustomNames)
+        // Every data file is numbered; descriptive template names exist only in filenames.csv.
+        const qlonglong number = firstLegacyNumber + unit;
+        if (storageFormat == SettingsGeneral::Processed ||
+            storageFormat == SettingsGeneral::SpectralAndProcessed)
         {
-            const RecordingFileNames names = previewNamer.NextFileNames(
-                storageFormat, save12BitRaw);
-            if (!names.processedFileName.isEmpty())
-                processedName = names.processedFileName;
-            if (!names.spectralFileName.isEmpty())
-                proposedNames.append(names.spectralFileName);
+            processedName =
+                QString("spectral_%1_processed.nii").arg(number, 4, 10, QChar('0'));
         }
-        else
+        if (storageFormat == SettingsGeneral::Spectral ||
+            storageFormat == SettingsGeneral::SpectralAndProcessed)
         {
-            const qlonglong number = firstLegacyNumber + unit;
-            if (storageFormat == SettingsGeneral::Processed ||
-                storageFormat == SettingsGeneral::SpectralAndProcessed)
-            {
-                processedName =
-                    QString("spectral_%1_processed.nii").arg(number, 4, 10, QChar('0'));
-            }
-            if (storageFormat == SettingsGeneral::Spectral ||
-                storageFormat == SettingsGeneral::SpectralAndProcessed)
-            {
-                proposedNames.append(QString("spectral_%1.%2")
-                                         .arg(number, 4, 10, QChar('0'))
-                                         .arg(save12BitRaw ? "raw" : "nii"));
-            }
+            proposedNames.append(QString("spectral_%1.%2")
+                                     .arg(number, 4, 10, QChar('0'))
+                                     .arg(save12BitRaw ? "raw" : "nii"));
         }
 
         if (!processedName.isEmpty())
@@ -1090,14 +1133,19 @@ void MainWindow::OnRecord(bool bManualStart)
     if (bManualStart)
     {
         m_bExternalTtlSessionActive = IsExternalTtlRecording();
-        // Snapshot naming settings and begin this manual Record session at its configured chunk.
+        // Snapshot naming settings and position this manual Record session's first tile.
         m_recordingFileNamer.Configure(
             Global::mSettingsGeneral["FileNameTemplate"].toString(),
-            Global::mSettingsGeneral.value("StartChunk", 1).toInt(),
             Global::mSettingsGeneral["TilesInTiling1"].toInt(),
             Global::mSettingsGeneral["TilesInTiling2"].toInt(),
             Global::mSettingsGeneral["AcquisitionLabels"].toString());
-        m_recordingFileNamer.StartSession();
+        if (!StartRecordingPosition(&m_bClearStartOverride))
+        {
+            m_dataSource->SetRecording(false);
+            ui->widgetView->setProperty("IsRecording", false);
+            m_bExternalTtlSessionActive = false;
+            return;
+        }
         // A manual Record request starts a fresh optional metadata document. Automatic tile/volume
         // rearms append entries to this list and atomically rewrite the same JSON path when enabled.
         m_recordingManifestPath.clear();
@@ -1138,10 +1186,10 @@ void MainWindow::OnRecord(bool bManualStart)
         nNum = -1;
         last_prefix = prefix;
     }
-    // Use only short spectral outputs as the persistent sequence authority. This remains stable
-    // when timestamps change and recognizes compressed NIfTI plus packed-raw spectral files.
+    // Short spectral outputs plus filenames.csv are the persistent sequence authority. The CSV keeps
+    // numbers of deleted spectral files reserved, so a number is never reused in a dataset folder.
     if (nNum <0)
-        nNum = RecordingFileNamer::FindLastSpectralNumber(
+        nNum = RecordingFileNamer::FindLastRecordedNumber(
             Global::mSettingsGeneral["DatasetFolder"].toString());
     nNum++; // Reserve the next suffix after the highest discovered/previous number.
     m_nFileNumberCount = nNum; // Persist suffix for the next automatically rearmed tile.
@@ -1240,19 +1288,23 @@ void MainWindow::OnRecord(bool bManualStart)
             ShowRecordingNameCollisions(collisions);
             return;
         }
+        // A one-time Start at Slice applies to this session only; persist the cleared value now so a
+        // crash cannot replay it on the next launch.
+        if (m_bClearStartOverride)
+        {
+            Global::mSettingsGeneral["StartAtSlice"] = 0;
+            Global::mSettingsGeneral["StartChunk"] = 1;
+            QSettings().setValue("Settings/General", Global::mSettingsGeneral);
+            m_bClearStartOverride = false;
+        }
     }
 
-    RecordingFileNames customNames; // Processed/raw names reserved together for this physical tile.
-    const bool useCustomNames = m_recordingFileNamer.IsEnabled();
-    if (useCustomNames)
-    {
-        // Increment the custom counter once even when the selected storage format writes two files.
-        customNames = m_recordingFileNamer.NextFileNames(
-            nDataFormat,
-            map["Save12BitRaw"].toBool());
-        qDebug() << "Custom recording name: acquisition" << customNames.acquisitionNumber
-                 << customNames.acquisitionLabel << "chunk" << customNames.chunkNumber;
-    }
+    // Reserve this tile's slice/tiling position once, even when the storage format writes two files.
+    const RecordingFileNames tileNames = m_recordingFileNamer.NextFileNames(
+        nDataFormat,
+        map["Save12BitRaw"].toBool());
+    qDebug() << "Recording position: slice" << tileNames.sliceNumber
+             << tileNames.acquisitionLabel << "tile" << tileNames.chunkNumber;
 
     // Resolve every output path before starting either recorder. When JSON output is enabled, the
     // first selected output fixes the directory and stable filename for the run's compact manifest.
@@ -1261,21 +1313,18 @@ void MainWindow::OnRecord(bool bManualStart)
     if (nDataFormat == SettingsGeneral::Processed ||
         nDataFormat == SettingsGeneral::SpectralAndProcessed)
     {
-        processedOutputPath = useCustomNames
-                                  ? prefix + customNames.processedFileName
-                                  : QString("%1spectral_%2_processed.nii")
-                                        .arg(prefix)
-                                        .arg(nNum, 4, 10, QChar('0'));
+        // Data files are always numbered; the template only names the filenames.csv descname.
+        processedOutputPath = QString("%1spectral_%2_processed.nii")
+                                  .arg(prefix)
+                                  .arg(nNum, 4, 10, QChar('0'));
     }
     if (nDataFormat == SettingsGeneral::Spectral ||
         nDataFormat == SettingsGeneral::SpectralAndProcessed)
     {
-        spectralOutputPath = useCustomNames
-                                 ? prefix + customNames.spectralFileName
-                                 : QString("%1spectral_%2.%3")
-                                       .arg(prefix)
-                                       .arg(nNum, 4, 10, QChar('0'))
-                                       .arg(map["Save12BitRaw"].toBool() ? "raw" : "nii");
+        spectralOutputPath = QString("%1spectral_%2.%3")
+                                 .arg(prefix)
+                                 .arg(nNum, 4, 10, QChar('0'))
+                                 .arg(map["Save12BitRaw"].toBool() ? "raw" : "nii");
     }
 
     const bool writeRecordingJson =
@@ -1369,6 +1418,17 @@ void MainWindow::OnRecord(bool bManualStart)
             outputPath == processedOutputPath &&
             nScanMode != Global::Mode3D &&
             !map["Compression"].toBool();
+        pendingMapping["descname"] = outputPath == processedOutputPath
+                                         ? tileNames.processedDescName
+                                         : tileNames.spectralDescName;
+        pendingMapping["number"] = nNum;
+        // Slice/tiling positions exist only when Tiles in Tiling 1 is configured.
+        if (m_recordingFileNamer.UsesTilings())
+        {
+            pendingMapping["slice"] = tileNames.sliceNumber;
+            pendingMapping["acq"] = tileNames.acquisitionLabel;
+            pendingMapping["tile"] = tileNames.chunkNumber;
+        }
         const QString mappingKey =
             QDir::cleanPath(QFileInfo(outputPath).absoluteFilePath()).toLower();
         m_pendingFileMappings[mappingKey] = pendingMapping;

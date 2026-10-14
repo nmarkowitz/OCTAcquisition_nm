@@ -136,8 +136,8 @@ protected slots:
     }
     void ResetFileNumberCount()
     {
-        m_nFileNumberCount = -1; // Sentinel causing the next recording to restart file numbering.
-        m_recordingFileNamer.StartSession(); // Restart `{tile}` at the configured resume value.
+        m_nFileNumberCount = -1; // Sentinel: the next Record rescans the folder and filenames.csv.
+        m_recordingFileNamer.StartSession(); // The next manual Record repositions from filenames.csv.
     }
     void OnScanRequestedFromClient(bool b2ndAngle = false); // Starts a network-requested scan angle.
     void RepeatLastScan(); // Replays the most recently configured scan.
@@ -162,6 +162,10 @@ private:
                                             int plannedUnits) const;
     /// Shows all collision details in an always-visible scrollable text box.
     void ShowRecordingNameCollisions(const QStringList& collisions);
+    /// Positions the file namer for a manual Record: a set Start at Slice wins, otherwise the tile
+    /// after the last filenames.csv row. Warns and returns false when the position is unknown.
+    /// @param usedStartOverride Set true when Start at Slice was used and must be cleared once recording starts.
+    bool StartRecordingPosition(bool* usedStartOverride);
 
     Ui::MainWindow *ui; // Owns all widgets generated from `MainWindow.ui`.
     PanelScanPattern* m_panelScanPattern; // Owned scan-pattern toolbox panel.
@@ -200,7 +204,8 @@ private:
     NiftiCompressionWorker* m_niftiCompressionWorker; // Owns serial gzip work outside acquisition.
     QThread m_threadNiftiCompression; // Event loop that prevents gzip from blocking rearm/UI work.
     qlonglong m_nFileNumberCount; // Numeric suffix for successive tile/volume filenames.
-    RecordingFileNamer m_recordingFileNamer; // Expands custom names and tracks tile groups per Record.
+    RecordingFileNamer m_recordingFileNamer; // Counts slice/tiling positions and expands descriptive names.
+    bool m_bClearStartOverride; // True while a one-time Start at Slice awaits a successful Record start.
     QString m_recordingManifestPath; // One stable JSON path shared by every file in a Record session.
     QVariantList m_recordingSessionUnits; // Per-tile settings retained while rewriting the one JSON.
     QMap<QString, QVariantMap> m_pendingFileMappings; // CSV metadata keyed by original data path.

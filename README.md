@@ -16,6 +16,34 @@ manually started recording remains armed for repeated movement requests:
 Pressing **Stop** ends the repeating session. An acquisition or recording error
 also disables automatic re-arming and requires a new manual start.
 
+## Recorded file names and filenames.csv
+
+Data files are always written as `spectral_####.nii` (processed output as
+`spectral_####_processed.nii`). A number is never reused in a dataset folder: the
+next number follows the highest one on disk **or** in `filenames.csv`, so spectral
+files of finished slices can be deleted to free space. Keep `filenames.csv`.
+
+With **Tiles in Tiling 1** = N1 and **Tiles in Tiling 2** = N2, each slice holds N1
+tiles of the first acquisition label (normal) followed by N2 tiles of the second
+(tilted); then the next slice starts. N1 and N2 must match opticstream's
+`grid_size_x_normal × grid_size_y` and `grid_size_x_tilted × grid_size_y` (or
+`grid_size_y_tilted`), and the labels must be keys of its `acquisition_mosaic_map`.
+
+`filenames.csv` gets one row per completed file:
+`rawname,descname,number,slice,acq,tile,datetime,json`. `descname` is the File Name
+Template expanded for that tile, for example
+`sub-I58_slab-01_acq-{acq}_tile-{tile:05d}_slice-{slice:04d}_OCT` gives
+`sub-I58_slab-01_acq-normal0deg_tile-00001_slice-0001_OCT.nii`. It is a label for
+finding raw files later; no file with that name is written. `{slice}` is the slice
+number (it used to be an alias for `{tile}`).
+
+Each manual Record continues after the last tile in `filenames.csv`, including after
+Stop, an application restart, or deleted spectral files. **Start at Slice** (with
+**Start Chunk**, the tile within that slice, counting Tiling 1 first) overrides that
+once, for a new sample or a deliberate redo, and is cleared when recording starts.
+With tilings configured, a folder without tile positions in `filenames.csv` refuses
+to record until Start at Slice is set (1 for a new sample).
+
 This code is used alongside [Stages Software](https://github.com/CarolineMagnain/OCTStages) for movement of the sample.
 Experimental images can then be post processed using [Analysis Software](https://github.com/CarolineMagnain/OCTAnalysis).
 >This is the code currently in the PSTract instrument to aquire and process complex data.

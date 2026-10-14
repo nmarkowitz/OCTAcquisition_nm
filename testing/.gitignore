@@ -1,2 +1,7 @@
 output/
 surface_finding_test/build/
+image_viewer_testing/build/
+
+*.nii
+*.nii.gz
+*.avi
