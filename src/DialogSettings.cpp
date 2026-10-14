@@ -126,6 +126,7 @@ void DialogSettings::SetSettings(const QVariantMap &map)
     ui->checkBoxSaveMultipleLayers->setChecked(map["SaveMultiLayerMaps"].toBool());
     ui->checkBoxSaveCroppedVolume->setChecked(map["SaveCroppedVolume"].toBool());
     ui->checkBoxSaveSurfaceFinding->setChecked(map["SaveSurfaceFinding"].toBool());
+    ui->checkBoxSurfaceFinding3D->setChecked(map["SurfaceFinding3D"].toBool());
     ui->checkBoxSaveCroppedVolumeFocus->setChecked(map["SaveCroppedVolumeFocus"].toBool());
     ui->widgetSaveCroppedVolumeFocus->setVisible(map["SaveCroppedVolumeFocus"].toBool());
     ui->lineEditFocusDepth->setText(map["FocusDepth"].toString());
@@ -173,6 +174,7 @@ QVariantMap DialogSettings::GetSettings()
 
     map["SaveCroppedVolume"] = ui->checkBoxSaveCroppedVolume->isChecked();
     map["SaveSurfaceFinding"] = ui->checkBoxSaveSurfaceFinding->isChecked();
+    map["SurfaceFinding3D"] = ui->checkBoxSurfaceFinding3D->isChecked();
 
     map["SaveCroppedVolumeFocus"] = ui->checkBoxSaveCroppedVolumeFocus->isChecked();
     map["FocusOffset"] = ui->lineEditFocusOffsetForVolume->text().trimmed().toInt();

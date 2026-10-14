@@ -24,10 +24,12 @@ DEFINES += TESTING_DIR=\\\"$$clean_path($$PWD/..)\\\"
 SOURCES += surface_finding_test.cpp \
     $$SRC_DIR/MapProcessor.cpp \
     $$SRC_DIR/SurfaceFind2.cpp \
+    $$SRC_DIR/SurfaceFind3.cpp \
     $$SRC_DIR/NiftiWriter.cpp
 
 HEADERS += $$SRC_DIR/MapProcessor.h \
     $$SRC_DIR/SurfaceFind2.h \
+    $$SRC_DIR/SurfaceFind3.h \
     $$SRC_DIR/NiftiWriter.h
 
 INCLUDEPATH += $$SRC_DIR \

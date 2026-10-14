@@ -432,6 +432,16 @@
            </property>
           </widget>
          </item>
+         <item row="3" column="0" colspan="6">
+          <widget class="QCheckBox" name="checkBoxSurfaceFinding3D">
+           <property name="toolTip">
+            <string>Find the surface once per tile using all frames (smoother; maps are computed when the tile completes)</string>
+           </property>
+           <property name="text">
+            <string>Use 3D surface finding (whole tile)</string>
+           </property>
+          </widget>
+         </item>
         </layout>
        </widget>
       </item>

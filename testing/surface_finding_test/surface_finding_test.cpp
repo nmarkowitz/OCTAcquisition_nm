@@ -1,7 +1,8 @@
 /// @file surface_finding_test.cpp
 /// Offline test harness for the application's surface finding. Each recorded *_processed.nii
 /// volume is fed frame by frame into the real `MapProcessor` (src/MapProcessor.cpp), which calls
-/// `SurfaceFind2D` (src/SurfaceFind2.cpp) and writes its maps exactly as during acquisition:
+/// `SurfaceFind2D` (src/SurfaceFind2.cpp), or `SurfaceFind3D` (src/SurfaceFind3.cpp) with
+/// --surface-3d, and writes its maps exactly as during acquisition:
 ///
 ///     <name>_processed.nii                  copy of the input volume (skip with --no-copy-processed)
 ///     <name>_processed_surface_finding.nii  detected surface depth index per X/frame
@@ -35,6 +36,7 @@ struct Settings
 {
     QDir outputDir;
     bool useSurfaceFinding;
+    bool surface3D;
     int depth;
     int offset;
     bool secondAngle;
@@ -111,6 +113,7 @@ bool ProcessVolume(const QString& inputPath, const Settings& settings)
         processor.m_scanId = 0;
         processor.m_bOutputCombinedOnly = false;
         processor.m_bUseSurfaceFinding = settings.useSurfaceFinding;
+        processor.m_bSurfaceFinding3D = settings.surface3D;
         processor.m_nSurfaceFindingDepth = settings.depth;
         processor.m_nSurfaceFindingOffset = settings.offset;
         processor.m_bSaveSurfaceFinding = true;
@@ -189,13 +192,15 @@ int main(int argc, char* argv[])
                                     "n", "15");
     QCommandLineOption secondAngleOption("second-angle",
                                          "Process as the second acquisition angle (refine range 100).");
+    QCommandLineOption surface3DOption("surface-3d",
+                                       "Use whole-tile surface finding (SurfaceFind3D).");
     QCommandLineOption noSurfaceOption("no-surface-finding",
                                        "Disable surface finding (fixed projection window).");
     QCommandLineOption noCopyOption("no-copy-processed",
                                     "Do not copy the input processed.nii to the output directory.");
     QCommandLineOption verboseOption("verbose", "Show the application's qDebug output.");
     parser.addOptions({inputDirOption, outputDirOption, tilesOption, depthOption, offsetOption,
-                       secondAngleOption, noSurfaceOption, noCopyOption, verboseOption});
+                       secondAngleOption, surface3DOption, noSurfaceOption, noCopyOption, verboseOption});
     parser.process(app);
 
     Settings settings;
@@ -210,6 +215,7 @@ int main(int argc, char* argv[])
     }
     settings.useSurfaceFinding = !parser.isSet(noSurfaceOption);
     settings.secondAngle = parser.isSet(secondAngleOption);
+    settings.surface3D = parser.isSet(surface3DOption);
     settings.copyProcessed = !parser.isSet(noCopyOption);
 
     // Collect the selected inputs.
@@ -263,7 +269,7 @@ int main(int argc, char* argv[])
     printf("Writing to %s\n", qPrintable(QDir::toNativeSeparators(settings.outputDir.absolutePath())));
     printf("Settings: depth=%d offset=%d second_angle=%s surface_finding=%s\n", settings.depth,
            settings.offset, settings.secondAngle ? "yes" : "no",
-           settings.useSurfaceFinding ? "on" : "off");
+           settings.useSurfaceFinding ? (settings.surface3D ? "3d" : "2d") : "off");
 
     int failures = 0;
     for (int index = 0; index < inputs.size(); ++index)

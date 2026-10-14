@@ -138,6 +138,7 @@ private:
     int m_nBScanRepeats; // Repeated B-scan count used to shape the NIfTI dimensions.
 
     bool m_bUseSurfaceFinding; // Enables surface-location analysis inside each MapProcessor.
+    bool m_bSurfaceFinding3D; // Detects the surface once per tile instead of per B-scan.
     int m_nSurfaceFindingDepth; // Search depth/window size in processed axial samples.
     int m_nSurfaceFindingOffset; // Axial offset applied to the detected surface.
     bool m_bSaveSurfaceFinding; // Requests persistence of surface-finding output.

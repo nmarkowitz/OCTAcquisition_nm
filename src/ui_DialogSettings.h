@@ -76,6 +76,7 @@ public:
     QSpacerItem *horizontalSpacer_4;
     QCheckBox *checkBoxSaveSurfaceFinding;
     QCheckBox *checkBoxSaveCroppedVolume;
+    QCheckBox *checkBoxSurfaceFinding3D;
     QCheckBox *checkBoxSaveMultipleLayers;
     QWidget *widgetMultipleLayers;
     QGridLayout *gridLayout_2;
@@ -364,6 +365,11 @@ public:
         checkBoxSaveCroppedVolume->setObjectName(QString::fromUtf8("checkBoxSaveCroppedVolume"));
 
         gridLayout_3->addWidget(checkBoxSaveCroppedVolume, 2, 0, 1, 6);
+
+        checkBoxSurfaceFinding3D = new QCheckBox(widgetSurfaceFinding);
+        checkBoxSurfaceFinding3D->setObjectName(QString::fromUtf8("checkBoxSurfaceFinding3D"));
+
+        gridLayout_3->addWidget(checkBoxSurfaceFinding3D, 3, 0, 1, 6);
 
 
         verticalLayout_3->addWidget(widgetSurfaceFinding);
@@ -711,6 +717,10 @@ public:
         lineEditSurfaceDepth->setText(QString());
         checkBoxSaveSurfaceFinding->setText(QCoreApplication::translate("DialogSettings", "Save surface finding map", nullptr));
         checkBoxSaveCroppedVolume->setText(QCoreApplication::translate("DialogSettings", "Save cropped 3D volume based on surface finding", nullptr));
+#if QT_CONFIG(tooltip)
+        checkBoxSurfaceFinding3D->setToolTip(QCoreApplication::translate("DialogSettings", "Find the surface once per tile using all frames (smoother; maps are computed when the tile completes)", nullptr));
+#endif // QT_CONFIG(tooltip)
+        checkBoxSurfaceFinding3D->setText(QCoreApplication::translate("DialogSettings", "Use 3D surface finding (whole tile)", nullptr));
         checkBoxSaveMultipleLayers->setText(QCoreApplication::translate("DialogSettings", "Save 2D maps of multiple layers based on 3D focus", nullptr));
         label_7->setText(QCoreApplication::translate("DialogSettings", "Depth", nullptr));
         label_4->setText(QCoreApplication::translate("DialogSettings", "Number of layers", nullptr));

@@ -30,6 +30,7 @@ public:
     bool        m_bOutputComplex;
     bool        m_bOutputCombinedOnly;
     bool        m_bUseSurfaceFinding;
+    bool        m_bSurfaceFinding3D;
     int         m_nSurfaceFindingDepth;
     int         m_nSurfaceFindingOffset;
     bool        m_bSaveMultipleLayers;
@@ -73,6 +74,8 @@ private:
     float*  m_dataFocus;
     QList<float*>   m_listAIP;
     QList<float*>   m_listMIP;
+    float*  m_dataSurface3D;
+    int     m_nFramesReceived;
 };
 
 #endif // MAPPROCESSOR_H

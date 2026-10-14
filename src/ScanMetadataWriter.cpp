@@ -62,8 +62,11 @@ QJsonObject EnFaceSettings(const QVariantMap& settings, int processedDepth,
         enFace["surface_search_end_pixel"] = 700;
         enFace["surface_refinement_range_pixels"] =
             settings.value("SecondAngle").toBool() ? 100 : 250;
-        enFace["surface_smoothing_window_pixels"] = 5;
+        const bool surface3D = settings.value("SurfaceFinding3D").toBool();
+        enFace["surface_finding_method"] = surface3D ? "SurfaceFind3D_tile" : "SurfaceFind2D_bscan";
+        enFace["surface_smoothing_window_pixels"] = surface3D ? 10 : 5;
         enFace["surface_median_filter_width_pixels"] = 40;
+        enFace["surface_median_filter_axes"] = surface3D ? "x,y" : "x";
         enFace["surface_offset_pixels"] = settings.value("SurfaceFindingOffset").toInt();
         enFace["projection_depth_pixels"] = settings.value("SurfaceFindingDepth").toInt();
         enFace["projection_end"] = "detected_surface - surface_offset_pixels";

@@ -61,6 +61,7 @@ DataRecorder::DataRecorder(QObject *parent) : QObject(parent),
     m_nAScanRepeats(1),
     m_nBScanRepeats(1),
     m_bUseSurfaceFinding(true),
+    m_bSurfaceFinding3D(false),
     m_nSurfaceFindingDepth(70),
     m_nSurfaceFindingOffset(15),
     m_bSaveSurfaceFinding(false),
@@ -457,6 +458,7 @@ void DataRecorder::FillBuffer(const float *data, int data_size, int frame_number
         // Copy every processing/layout option before allocation because it determines buffer shape.
         mp->m_bOutputCombinedOnly = m_bOutputCombinedOnly;
         mp->m_bUseSurfaceFinding = m_bUseSurfaceFinding;
+        mp->m_bSurfaceFinding3D = m_bSurfaceFinding3D;
         mp->m_nSurfaceFindingDepth = m_nSurfaceFindingDepth;
         mp->m_nSurfaceFindingOffset = m_nSurfaceFindingOffset;
         mp->m_bSaveSurfaceFinding = m_bSaveSurfaceFinding;
@@ -757,6 +759,7 @@ void DataRecorder::SetDataInfo(const QVariantMap &map)
     }
 
     m_bUseSurfaceFinding = map["UseSurfaceFinding"].toBool(); // Enable detection in MapProcessor.
+    m_bSurfaceFinding3D = map["SurfaceFinding3D"].toBool(); // Whole-tile instead of per-B-scan detection.
     m_nSurfaceFindingDepth = map["SurfaceFindingDepth"].toInt(); // Axial search depth.
     m_nSurfaceFindingOffset = map["SurfaceFindingOffset"].toInt(); // Offset from detected surface.
     m_bSaveSurfaceFinding = map["SaveSurfaceFinding"].toBool(); // Persist detected surface results.
