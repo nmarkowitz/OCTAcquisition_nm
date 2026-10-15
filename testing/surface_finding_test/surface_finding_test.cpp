@@ -9,6 +9,10 @@
 ///     <name>_processed_mip.nii              maximum-intensity projection above the surface
 ///     <name>_processed_aip.nii              average-intensity projection (always written by the app)
 ///
+/// With --artifact, the intensity volume is instead rebuilt from the tile's *_spectral.nii with the
+/// A-line jitter and fixed-pattern background correction (ArtifactReconstruction.cpp), using the
+/// calibration in a recording_session_*.json, and that volume is written as <name>_processed.nii.
+///
 /// Note that SurfaceFind2D also writes its intermediate maps for the first frame it processes to
 /// e:\temp\surface_find_*.nii, as it does in the application.
 
@@ -23,7 +27,10 @@
 #include <QSet>
 
 #include <cstdio>
+#include <cstring>
+#include <vector>
 
+#include "ArtifactReconstruction.h"
 #include "MapProcessor.h"
 #include "nifti1_io.h"
 
@@ -31,6 +38,7 @@ namespace
 {
 
 const char* kProcessedSuffix = "_processed.nii";
+const char* kSpectralSuffix = "_spectral.nii";
 
 struct Settings
 {
@@ -41,6 +49,8 @@ struct Settings
     int offset;
     bool secondAngle;
     bool copyProcessed;
+    bool artifact;
+    SpectralCalibration calibration; // Used with --artifact.
 };
 
 /// Parses tile selections such as "1 3 5-8" or "1,2,10".
@@ -73,7 +83,9 @@ QSet<int> ParseTiles(const QStringList& tokens, bool* ok)
 bool ProcessVolume(const QString& inputPath, const Settings& settings)
 {
     const QFileInfo inputInfo(inputPath);
-    nifti_image* image = nifti_image_read(qPrintable(QDir::toNativeSeparators(inputPath)), 1);
+    // With --artifact only the header is needed; the intensities are rebuilt from the spectra.
+    nifti_image* image = nifti_image_read(qPrintable(QDir::toNativeSeparators(inputPath)),
+                                          settings.artifact ? 0 : 1);
     if (!image)
     {
         fprintf(stderr, "    cannot read %s\n", qPrintable(inputPath));
@@ -97,8 +109,55 @@ bool ProcessVolume(const QString& inputPath, const Settings& settings)
 
     // The application writes derived maps next to the processed file, named from its path.
     const QString outputProcessed = settings.outputDir.absoluteFilePath(inputInfo.fileName());
-    if (settings.copyProcessed &&
-        QFileInfo(outputProcessed).absoluteFilePath() != inputInfo.absoluteFilePath())
+
+    std::vector<float> rebuilt;
+    if (settings.artifact)
+    {
+        QString spectralPath = inputInfo.absoluteFilePath();
+        spectralPath.chop(int(strlen(kProcessedSuffix)));
+        spectralPath += kSpectralSuffix;
+        nifti_image* spectral = nifti_image_read(qPrintable(QDir::toNativeSeparators(spectralPath)), 1);
+        if (!spectral)
+        {
+            fprintf(stderr, "    cannot read %s\n", qPrintable(spectralPath));
+            nifti_image_free(image);
+            return false;
+        }
+        // The header says unsigned 16-bit, but the samples are signed. Each B-scan holds sizeX co
+        // A-lines followed by sizeX cross A-lines.
+        QString error;
+        bool ok = spectral->nbyper == 2 && spectral->ny == 2 * sizeX && spectral->nz == frameCount;
+        if (!ok)
+            error = QString("spectral volume is %1 x %2 x %3 with %4 bytes/sample; expected samples x %5 x %6")
+                        .arg(spectral->nx).arg(spectral->ny).arg(spectral->nz).arg(spectral->nbyper)
+                        .arg(2 * sizeX).arg(frameCount);
+        else
+            ok = ReconstructArtifactCorrected(static_cast<const short*>(spectral->data), spectral->nx,
+                                              sizeX, frameCount, processedDepth, settings.calibration,
+                                              &rebuilt, &error);
+        nifti_image_free(spectral);
+        if (!ok)
+        {
+            fprintf(stderr, "    %s\n", qPrintable(error));
+            nifti_image_free(image);
+            return false;
+        }
+        volume = rebuilt.data();
+
+        if (settings.copyProcessed)
+        {
+            // Write the rebuilt volume under the processed header; nifti does not own the buffer.
+            image->data = rebuilt.data();
+            QFile::remove(outputProcessed);
+            if (nifti_set_filenames(image, qPrintable(QDir::toNativeSeparators(outputProcessed)), 0, 0) == 0)
+                nifti_image_write(image);
+            else
+                fprintf(stderr, "    cannot write %s\n", qPrintable(outputProcessed));
+            image->data = NULL;
+        }
+    }
+    else if (settings.copyProcessed &&
+             QFileInfo(outputProcessed).absoluteFilePath() != inputInfo.absoluteFilePath())
     {
         QFile::remove(outputProcessed);
         if (!QFile::copy(inputPath, outputProcessed))
@@ -198,9 +257,17 @@ int main(int argc, char* argv[])
                                        "Disable surface finding (fixed projection window).");
     QCommandLineOption noCopyOption("no-copy-processed",
                                     "Do not copy the input processed.nii to the output directory.");
+    QCommandLineOption artifactOption("artifact",
+                                      "Rebuild intensities from *_spectral.nii with the A-line jitter and "
+                                      "fixed-pattern background correction before surface finding.");
+    QCommandLineOption calibrationOption("calibration",
+                                         "recording_session_*.json with the k-space and dispersion "
+                                         "calibration for --artifact (default: first one in the input directory).",
+                                         "json");
     QCommandLineOption verboseOption("verbose", "Show the application's qDebug output.");
     parser.addOptions({inputDirOption, outputDirOption, tilesOption, depthOption, offsetOption,
-                       secondAngleOption, surface3DOption, noSurfaceOption, noCopyOption, verboseOption});
+                       secondAngleOption, surface3DOption, noSurfaceOption, noCopyOption,
+                       artifactOption, calibrationOption, verboseOption});
     parser.process(app);
 
     Settings settings;
@@ -217,6 +284,7 @@ int main(int argc, char* argv[])
     settings.secondAngle = parser.isSet(secondAngleOption);
     settings.surface3D = parser.isSet(surface3DOption);
     settings.copyProcessed = !parser.isSet(noCopyOption);
+    settings.artifact = parser.isSet(artifactOption);
 
     // Collect the selected inputs.
     QStringList inputs;
@@ -250,6 +318,31 @@ int main(int argc, char* argv[])
         return 1;
     }
 
+    if (settings.artifact)
+    {
+        QString calibrationPath = parser.value(calibrationOption);
+        if (calibrationPath.isEmpty())
+        {
+            const QDir calibrationDir = QFileInfo(inputs.first()).dir();
+            const QStringList sessions = calibrationDir.entryList(
+                QStringList() << "recording_session_*.json", QDir::Files, QDir::Name);
+            if (sessions.isEmpty())
+            {
+                fprintf(stderr, "--artifact needs --calibration: no recording_session_*.json in %s\n",
+                        qPrintable(QDir::toNativeSeparators(calibrationDir.absolutePath())));
+                return 1;
+            }
+            calibrationPath = calibrationDir.absoluteFilePath(sessions.first());
+        }
+        QString error;
+        if (!ReadSpectralCalibration(calibrationPath, &settings.calibration, &error))
+        {
+            fprintf(stderr, "%s\n", qPrintable(error));
+            return 1;
+        }
+        printf("Calibration: %s\n", qPrintable(QDir::toNativeSeparators(calibrationPath)));
+    }
+
     // Default output: testing/output/<dataset> next to this harness's source directory.
     QString outputPath = parser.value(outputDirOption);
     if (outputPath.isEmpty())
@@ -257,7 +350,7 @@ int main(int argc, char* argv[])
         const QString base = QDir(QStringLiteral(TESTING_DIR)).absoluteFilePath("output");
         const QString dataset = parser.positionalArguments().isEmpty()
             ? inputDir.dirName() : QFileInfo(inputs.first()).dir().dirName();
-        outputPath = QDir(base).absoluteFilePath(dataset);
+        outputPath = QDir(base).absoluteFilePath(dataset + (settings.artifact ? "_artifact" : ""));
     }
     settings.outputDir = QDir(outputPath);
     if (!settings.outputDir.mkpath("."))
@@ -267,9 +360,10 @@ int main(int argc, char* argv[])
     }
 
     printf("Writing to %s\n", qPrintable(QDir::toNativeSeparators(settings.outputDir.absolutePath())));
-    printf("Settings: depth=%d offset=%d second_angle=%s surface_finding=%s\n", settings.depth,
-           settings.offset, settings.secondAngle ? "yes" : "no",
-           settings.useSurfaceFinding ? (settings.surface3D ? "3d" : "2d") : "off");
+    printf("Settings: depth=%d offset=%d second_angle=%s surface_finding=%s artifact=%s\n",
+           settings.depth, settings.offset, settings.secondAngle ? "yes" : "no",
+           settings.useSurfaceFinding ? (settings.surface3D ? "3d" : "2d") : "off",
+           settings.artifact ? "yes" : "no");
 
     int failures = 0;
     for (int index = 0; index < inputs.size(); ++index)

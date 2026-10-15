@@ -2,6 +2,7 @@
 rem Builds the surface-finding test harness (if needed) and runs it with the given arguments.
 rem   build_and_run.bat --tiles 1
 rem   build_and_run.bat --tiles 1-5,10 --offset 20 --depth 100
+rem   build_and_run.bat --tiles 190 --surface-3d --artifact --calibration <recording_session_*.json>
 rem   build_and_run.bat --help
 rem Override QT_DIR or VCVARS when Qt or Visual Studio is installed elsewhere.
 setlocal
@@ -21,7 +22,7 @@ pushd "%BUILD_DIR%"
 nmake /nologo release || (popd & goto :error)
 popd
 
-set "PATH=%QT_DIR%\bin;%SW_DIR%\zlib_x64\bin;%SW_DIR%\nifti2.0.0_x64\bin;%PATH%"
+set "PATH=%QT_DIR%\bin;%SW_DIR%\fftw3_x64;%SW_DIR%\zlib_x64\bin;%SW_DIR%\nifti2.0.0_x64\bin;%PATH%"
 "%BUILD_DIR%\release\surface_finding_test.exe" %*
 exit /b %ERRORLEVEL%
 

@@ -324,13 +324,18 @@ int main(int argc, char* argv[])
         "setting). Also writes the AIP/MIP/surface maps next to the video.", "on|off");
     QCommandLineOption depthOption("depth", "SurfaceFindingDepth (default: application setting).", "n");
     QCommandLineOption offsetOption("offset", "SurfaceFindingOffset (default: application setting).", "n");
+    QCommandLineOption surface3DOption("surface-3d",
+        "Use whole-tile surface finding (SurfaceFind3D). The overlay then appears only after the "
+        "last replayed frame, as live (default: application setting SurfaceFinding3D).");
+    QCommandLineOption surface2DOption("surface-2d", "Use per-B-scan surface finding (SurfaceFind2D).");
     QCommandLineOption noCompareOption("no-compare", "Skip comparison with *_processed.nii.");
     QCommandLineOption verboseOption("verbose", "Show the application's qDebug output.");
     parser.addOptions({outputOption, metadataOption, noMetadataOption, dispersionOption, sizeXOption,
                        singleSourceOption, framesOption, stepOption, fpsOption, bscanRateOption,
                        everyFrameOption, viewSizeOption,
                        qualityOption, windowMinOption, windowMaxOption, aspectOption, shapingOption,
-                       surfaceOption, depthOption, offsetOption, noCompareOption, verboseOption});
+                       surfaceOption, depthOption, offsetOption, surface3DOption, surface2DOption,
+                       noCompareOption, verboseOption});
     // QCommandLineParser::process shows help and errors in a message box for GUI applications on
     // Windows; print them to the console instead.
     if (!parser.parse(app.arguments()))
@@ -482,6 +487,16 @@ int main(int argc, char* argv[])
         ? parser.value(depthOption).toInt() : Global::mSettingsGeneral["SurfaceFindingDepth"].toInt();
     const int surfaceOffset = parser.isSet(offsetOption)
         ? parser.value(offsetOption).toInt() : Global::mSettingsGeneral["SurfaceFindingOffset"].toInt();
+    if (parser.isSet(surface3DOption) && parser.isSet(surface2DOption))
+    {
+        fprintf(stderr, "Pass only one of --surface-2d and --surface-3d.\n");
+        return 1;
+    }
+    bool surface3D = Global::mSettingsGeneral["SurfaceFinding3D"].toBool();
+    if (parser.isSet(surface3DOption))
+        surface3D = true;
+    else if (parser.isSet(surface2DOption))
+        surface3D = false;
 
     // ---- Timing. ----
     // The digitizer clocks one galvo sample per A-line at Speed kHz, and each B-scan line also
@@ -523,8 +538,8 @@ int main(int argc, char* argv[])
     printf("Display:    pixel aspect %s, spectral shaping %s, surface finding %s\n",
            Global::mSettingsGeneral["DrawPixelAspectRatio"].toBool() ? "on" : "off",
            spectralShaping ? (apodization == SettingsProcessing::Hanning ? "hanning" : "gaussian") : "off",
-           useSurfaceFinding ? qPrintable(QString("on (depth %1, offset %2)")
-                                          .arg(surfaceDepth).arg(surfaceOffset)) : "off");
+           useSurfaceFinding ? qPrintable(QString("%1 (depth %2, offset %3)")
+                                          .arg(surface3D ? "3d" : "2d").arg(surfaceDepth).arg(surfaceOffset)) : "off");
     if (everyFrame)
         printf("Timing:     one video frame per B-scan at %d fps\n", fps);
     else
@@ -640,7 +655,7 @@ int main(int argc, char* argv[])
         mapProcessor->m_scanId = 0;
         mapProcessor->m_bOutputCombinedOnly = false;
         mapProcessor->m_bUseSurfaceFinding = true;
-        mapProcessor->m_bSurfaceFinding3D = false;
+        mapProcessor->m_bSurfaceFinding3D = surface3D;
         mapProcessor->m_nSurfaceFindingDepth = surfaceDepth;
         mapProcessor->m_nSurfaceFindingOffset = surfaceOffset;
         mapProcessor->m_bSaveSurfaceFinding = true;
