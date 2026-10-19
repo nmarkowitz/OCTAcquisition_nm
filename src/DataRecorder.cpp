@@ -59,6 +59,7 @@ DataRecorder::DataRecorder(QObject *parent) : QObject(parent),
     m_bNiftiFinalized(false),
     m_bAllowOverwrite(false),
     m_nStartFrame(-1),
+    m_nMinimumScanId(0),
     m_bEmitStopSignal(true),
     m_bDualSource(false),
     m_bOutputComplex(false),
@@ -428,11 +429,10 @@ void DataRecorder::DoClose()
 /// @param scan_id Scan correlation identifier; raw writing does not otherwise use it.
 void DataRecorder::OnSourceDataAvailable(const qint16* buffer, int nSize, int frame_number, qlonglong scan_id)
 {
-    Q_UNUSED(scan_id); // Raw output ordering is determined by frame number and recorder session.
 //    if (frame_number > 600)
 //        qDebug() << "raw " << frame_number;
-    // Ignore frames emitted before Record established its starting source-frame position.
-    if (frame_number >= m_nStartFrame)
+    // Ignore frames from an earlier scan and frames emitted before Record's starting position.
+    if (IsCurrentScan(scan_id) && frame_number >= m_nStartFrame)
     {
         // A non-positive target is open-ended; otherwise accept only the finite target window.
         if (m_nFrameTarget <= 0 || (frame_number-m_nStartFrame) < m_nFrameTarget)
@@ -554,8 +554,9 @@ void DataRecorder::OnMapSaved(const QStringList &filenames, qlonglong scan_id)
 void DataRecorder::OnProcessedDataAvailable(const float *buffer, int nSize, int frame_number, qlonglong scan_id, bool second_angle)
 {
 //    qDebug() << "processed" << frame_number << m_nStartFrame;
-    // Ignore processed frames produced before this recording session's selected start frame.
-    if (frame_number >= m_nStartFrame)
+    // Ignore processed frames from an earlier scan (still draining from the processors when the
+    // next scan starts) and frames before this recording session's selected start frame.
+    if (IsCurrentScan(scan_id) && frame_number >= m_nStartFrame)
     {
         int nBlocks = (m_bOutputCombinedOnly?5:7); // Plane count in the selected dual-source layout.
         qlonglong datasize = m_bDualSource?(nSize/nBlocks):nSize; // Default floats written per frame.

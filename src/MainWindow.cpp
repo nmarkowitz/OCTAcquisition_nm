@@ -914,6 +914,8 @@ void MainWindow::DoScan(int nProcessMode, bool autoRecordToCache)
         // Configure/start processed recording from the next source frame, then connect frame delivery.
         m_dataRecorder->SetDataInfo(map);
         m_dataRecorder->SetStartFrame(m_dataHandler->GetCurrentSourceFrame()+1);
+        // The scan started below gets a newer ID than any earlier scan's still-queued frames.
+        m_dataRecorder->SetMinimumScanId(m_dataSource->GetScanId() + 1);
         m_dataRecorder->Start();
         connect(m_dataHandler, SIGNAL(ProcessedDataReady(const float*,int,int,qlonglong,bool)),
                 m_dataRecorder, SLOT(OnProcessedDataAvailable(const float*,int,int,qlonglong,bool)),
@@ -1434,6 +1436,11 @@ void MainWindow::OnRecord(bool bManualStart)
         m_pendingFileMappings[mappingKey] = pendingMapping;
     }
 
+    // Record the running scan when Record joins one; otherwise only the scan started below, whose
+    // ID is newer than any earlier scan's frames still draining from the processors.
+    const qlonglong minimumScanId =
+        m_bScanning ? m_dataSource->GetScanId() : m_dataSource->GetScanId() + 1;
+
     // Configure/start the processed recorder for processed-only or combined storage.
     if (nDataFormat == 0 || nDataFormat == 2)
     {
@@ -1442,6 +1449,7 @@ void MainWindow::OnRecord(bool bManualStart)
         qDebug() << map["Filename"].toString();
         m_dataRecorder->SetDataInfo(map);
         m_dataRecorder->SetStartFrame(m_dataHandler->GetCurrentSourceFrame()+1);
+        m_dataRecorder->SetMinimumScanId(minimumScanId);
         m_dataRecorder->Start();
 
         connect(m_dataHandler, SIGNAL(ProcessedDataReady(const float*,int,int,qlonglong,bool)),
@@ -1456,6 +1464,7 @@ void MainWindow::OnRecord(bool bManualStart)
         qDebug() << map["Filename"].toString();
         m_rawdataRecorder->SetDataInfo(map);
         m_rawdataRecorder->SetStartFrame(m_dataHandler->GetCurrentSourceFrame()+1);
+        m_rawdataRecorder->SetMinimumScanId(minimumScanId);
         m_rawdataRecorder->Start();
 //        connect(m_dataSource, SIGNAL(DataAvailable(const qint16*,int,int)),
 //                m_rawdataRecorder, SLOT(OnSourceDataAvailable(const qint16*,int,int)), Qt::UniqueConnection);

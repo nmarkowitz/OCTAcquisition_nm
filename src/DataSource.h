@@ -121,6 +121,11 @@ public:
     {
         return m_bErrorOccurred;
     }
+    /// Returns the identifier of the most recently started scan (0 before the first scan).
+    qlonglong GetScanId() const
+    {
+        return m_nScanId;
+    }
 
 signals:
 //    void DataAvailable(const qint16* data, int nsize, int frame_number);

@@ -13,6 +13,7 @@
 #include "NiftiWriter2.h"
 // Serialize map-processor ownership and queue changes.
 #include <QMutex>
+#include <atomic>
 // Associate each scan identifier with its asynchronous map processor.
 #include <QMap>
 #include <QVector>
@@ -86,6 +87,17 @@ public slots:
     {
         m_nStartFrame = n;
     }
+    /// Accepts only frames whose scan ID is at least `id`. Scan IDs are increasing start times, so
+    /// late frames still being processed from an earlier scan cannot enter this session's files.
+    void SetMinimumScanId(qlonglong id)
+    {
+        m_nMinimumScanId = id;
+    }
+    /// Sources that emit no scan ID (0: Telesto2, ImaqConnector2, simulators) are never filtered.
+    bool IsCurrentScan(qlonglong scan_id) const
+    {
+        return scan_id == 0 || scan_id >= m_nMinimumScanId;
+    }
     /// Enables or disables saving/fitting the surface-focus array.
     void SetOutputFocus(bool b)
     {
@@ -131,6 +143,7 @@ private:
     bool m_bNiftiFinalized; // True only after a non-empty working NIfTI is promoted to its final name.
     bool m_bAllowOverwrite; // Retains overwrite behavior for explicitly marked internal cache output.
     int m_nStartFrame; // Absolute source frame corresponding to output frame index zero.
+    std::atomic<qlonglong> m_nMinimumScanId; // Frames from older scans are ignored.
     bool        m_bEmitStopSignal; // Mirrors AutoStop3D and gates the completion signal.
     bool m_bDualSource; // True when input contains two simultaneous source-channel layouts.
     bool m_bOutputComplex; // Writes complex-valued processed planes rather than intensity data.
