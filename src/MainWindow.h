@@ -220,6 +220,7 @@ private:
     bool                m_bExternalTtlSourceStopped; // Source half of the rearm barrier.
     bool                m_bExternalTtlCompletionRequested; // Recorder half and duplicate guard.
     bool                m_bExternalTtlRearmPending; // Prevents duplicate queued OnRecord calls.
+    bool                m_bRecorderCompletionHandled; // Non-TTL: this session's completion already ran.
 };
 
 #endif // MAINWINDOW_H: prevent duplicate orchestration declarations.

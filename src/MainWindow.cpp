@@ -71,7 +71,8 @@ MainWindow::MainWindow(QWidget *parent) :
     m_bExternalTtlSessionActive(false),
     m_bExternalTtlSourceStopped(false),
     m_bExternalTtlCompletionRequested(false),
-    m_bExternalTtlRearmPending(false)
+    m_bExternalTtlRearmPending(false),
+    m_bRecorderCompletionHandled(false)
 {
     // Build the Designer widget tree and establish the initial visibility/layout of display controls.
     ui->setupUi(this);
@@ -916,6 +917,7 @@ void MainWindow::DoScan(int nProcessMode, bool autoRecordToCache)
         m_dataRecorder->SetStartFrame(m_dataHandler->GetCurrentSourceFrame()+1);
         // The scan started below gets a newer ID than any earlier scan's still-queued frames.
         m_dataRecorder->SetMinimumScanId(m_dataSource->GetScanId() + 1);
+        m_bRecorderCompletionHandled = false;
         m_dataRecorder->Start();
         connect(m_dataHandler, SIGNAL(ProcessedDataReady(const float*,int,int,qlonglong,bool)),
                 m_dataRecorder, SLOT(OnProcessedDataAvailable(const float*,int,int,qlonglong,bool)),
@@ -1092,6 +1094,14 @@ void MainWindow::ShowRecordingNameCollisions(const QStringList& collisions)
 void MainWindow::OnRecord(bool bManualStart)
 {
     qDebug() << "***** start requested. " << m_timerElapsed.elapsed() << "ms since last stop";
+
+    // An automatic start must never reconfigure a recorder that is still recording: before its
+    // first frame that would silently replace the tile and skip its number.
+    if (!bManualStart && (m_dataRecorder->IsRecording() || m_rawdataRecorder->IsRecording()))
+    {
+        qWarning() << "Automatic record ignored: a recorder is still recording.";
+        return;
+    }
 
     // Revalidate persisted settings because QSettings can be edited outside the Settings dialog.
     if (bManualStart)
@@ -1440,6 +1450,7 @@ void MainWindow::OnRecord(bool bManualStart)
     // ID is newer than any earlier scan's frames still draining from the processors.
     const qlonglong minimumScanId =
         m_bScanning ? m_dataSource->GetScanId() : m_dataSource->GetScanId() + 1;
+    m_bRecorderCompletionHandled = false;
 
     // Configure/start the processed recorder for processed-only or combined storage.
     if (nDataFormat == 0 || nDataFormat == 2)
@@ -1759,6 +1770,16 @@ void MainWindow::OnRecorderStopped()
     // Wait until both recorder objects report they are no longer accepting frames.
     if (!m_dataRecorder->IsRecording() && !m_rawdataRecorder->IsRecording())
     {
+        // Both recorders' Stopped signals are queued. When both recorders finish before the first
+        // is delivered, both calls get here; outside TTL mode only the first may count the volume
+        // and schedule the next recording (TTL mode has its own barrier below).
+        if (!m_bExternalTtlSessionActive)
+        {
+            if (m_bRecorderCompletionHandled)
+                return;
+            m_bRecorderCompletionHandled = true;
+        }
+
         // Non-3D uncompressed processed output has no specialized saved-file signal.
         const QStringList pendingKeys = m_pendingFileMappings.keys();
         foreach (const QString& pendingKey, pendingKeys)
