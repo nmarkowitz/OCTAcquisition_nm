@@ -69,6 +69,11 @@ signals:
     void SurfaceFindingDataAvailable(const QVector<float>& data, int nsize, int offset, int depth); // Relays surface results.
     void MapsSaved(const QStringList& filenames); // Publishes derived map paths.
     void StopRequested(); // Queues writer closure onto this recorder object's thread.
+    /// Emitted exactly once per successful Start(), after the session's main output is settled:
+    /// published, handed to the compression worker, never created (zero frames, map-only), or failed.
+    /// @param filename Destination path configured for the session.
+    /// @param frameCount Frames accepted by the session; zero means no data was saved.
+    void OutputSettled(const QString& filename, qlonglong frameCount);
 
 public slots:
     /// Prepares the configured output and begins accepting frames; NIfTI opens on the first frame.
@@ -110,6 +115,9 @@ public slots:
     void OnMapSaved(const QStringList& filenames, qlonglong scan_id);
     /// Schedules deletion of every active map processor and clears the ownership map.
     void ClearMapProcessors();
+    /// Returns the number of per-volume map processors whose en-face maps are not yet released.
+    /// Thread-safe; called from the GUI thread.
+    int PendingMapProcessorCount();
 
 private slots:
     /// Closes both possible file writers after `StopRequested()` is delivered on the recorder thread.
@@ -141,6 +149,8 @@ private:
     bool m_bSave12BitRaw; // Selects packed 12-bit writer instead of a raw NIfTI container.
     bool m_bCompressNifti; // Queues closed `.nii` output for background gzip compression.
     bool m_bNiftiFinalized; // True only after a non-empty working NIfTI is promoted to its final name.
+    std::atomic_bool m_bOutputPending; // Set by Start(); the first Stop() consumes it.
+    std::atomic_bool m_bCloseSettlesOutput; // DoClose() owes OutputSettled for the closed writer.
     bool m_bAllowOverwrite; // Retains overwrite behavior for explicitly marked internal cache output.
     int m_nStartFrame; // Absolute source frame corresponding to output frame index zero.
     std::atomic<qlonglong> m_nMinimumScanId; // Frames from older scans are ignored.

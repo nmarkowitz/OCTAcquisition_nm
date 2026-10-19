@@ -57,6 +57,8 @@ DataRecorder::DataRecorder(QObject *parent) : QObject(parent),
     m_bSave12BitRaw(false),
     m_bCompressNifti(false),
     m_bNiftiFinalized(false),
+    m_bOutputPending(false),
+    m_bCloseSettlesOutput(false),
     m_bAllowOverwrite(false),
     m_nStartFrame(-1),
     m_nMinimumScanId(0),
@@ -215,12 +217,20 @@ void DataRecorder::Start()
             }
         }
     }
+    m_bOutputPending = true; // This session now owes exactly one OutputSettled signal.
     m_bRecording = true; // Permit `WriteFrame()` to send data to the selected writer.
 }
 
 /// Stops accepting frames, updates final metadata, and requests asynchronous writer closure.
 void DataRecorder::Stop()
 {
+    // The first Stop() of a session settles its output: now when no writer is open (zero frames,
+    // map-only), otherwise in DoClose() once the writer is closed and the file published or queued.
+    const bool settlesOutput = m_bOutputPending.exchange(false);
+    const bool writerOpen = m_niftiWriter.IsOpen() || m_raw12BitWriter.IsOpen();
+    if (settlesOutput && writerOpen)
+        m_bCloseSettlesOutput = true;
+
     // Finalize the recorded frame dimension before closing an open NIfTI file.
     if (m_niftiWriter.IsOpen())
     {
@@ -274,11 +284,28 @@ void DataRecorder::Stop()
         qDebug() << fn;
     }
     m_bRecording = false; // Reject later queued frames for this completed recorder session.
+
+    if (settlesOutput && !writerOpen)
+        emit OutputSettled(m_strFilename, m_nFrameCount);
 }
 
 /// Closes both writer implementations; calling close on an unused writer is harmless.
 void DataRecorder::DoClose()
 {
+    // Report the closed session as settled on every exit path below, after any compression hand-off.
+    struct OutputSettledNotifier
+    {
+        DataRecorder* recorder;
+        bool active;
+        QString filename;
+        qlonglong frames;
+        ~OutputSettledNotifier()
+        {
+            if (active)
+                emit recorder->OutputSettled(filename, frames);
+        }
+    } settled{this, m_bCloseSettlesOutput.exchange(false), m_strFilename, m_nFrameCount};
+
     const bool closedNifti = m_niftiWriter.IsOpen(); // True only for a main `.nii` writer.
     const QString closedFileName = m_strFilename; // Stable path before the next tile reconfigures us.
     const bool closedRawData = m_bRawData; // Routes compression completion to the raw/processed handler.
@@ -492,6 +519,12 @@ void DataRecorder::FillBuffer(const float *data, int data_size, int frame_number
 
     // Rebase the absolute source frame and copy its data into the processor's volume storage.
     mp->FillFrame(frame_number-m_nStartFrame, data);
+}
+
+int DataRecorder::PendingMapProcessorCount()
+{
+    QMutexLocker locker(&m_mutex);
+    return m_mapProcessors.size();
 }
 
 /// Releases the `MapProcessor` after it announces whole-volume processing completion.

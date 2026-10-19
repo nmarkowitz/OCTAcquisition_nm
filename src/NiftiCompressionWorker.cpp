@@ -17,6 +17,13 @@ void NiftiCompressionWorker::CompressFile(const QString& sourceFileName,
                                           const QString& finalFileName,
                                           bool rawData)
 {
+    // Every exit path, success or failure, reports this job as finished exactly once.
+    struct JobFinishedNotifier
+    {
+        NiftiCompressionWorker* worker;
+        ~JobFinishedNotifier() { emit worker->JobFinished(); }
+    } jobFinished{this};
+
     // Reject stale or incorrectly routed paths without touching any existing user file.
     if (!sourceFileName.endsWith(".nii", Qt::CaseInsensitive))
     {

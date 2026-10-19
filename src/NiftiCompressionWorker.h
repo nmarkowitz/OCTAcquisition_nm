@@ -39,6 +39,10 @@ signals:
     /// Reports a recoverable compression error; the staged `.nii` remains in `temp`.
     /// @param message Operator-readable description including the affected filename.
     void Error(const QString& message);
+
+    /// Emitted exactly once per CompressFile() call, after FileReady or Error, so callers can
+    /// count outstanding compressions.
+    void JobFinished();
 };
 
 #endif // NIFTICOMPRESSIONWORKER_H

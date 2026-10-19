@@ -72,6 +72,9 @@ MainWindow::MainWindow(QWidget *parent) :
     m_bExternalTtlSourceStopped(false),
     m_bExternalTtlCompletionRequested(false),
     m_bExternalTtlRearmPending(false),
+    m_nRecorderOutputsPending(0),
+    m_nCompressionsPending(0),
+    m_bSaveWaitPollPending(false),
     m_bRecorderCompletionHandled(false)
 {
     // Build the Designer widget tree and establish the initial visibility/layout of display controls.
@@ -219,6 +222,18 @@ MainWindow::MainWindow(QWidget *parent) :
             SLOT(OnCompressedNiftiReady(QString,bool)), Qt::QueuedConnection);
     connect(m_niftiCompressionWorker, SIGNAL(Error(QString)),
             SLOT(OnCompressionError(QString)), Qt::QueuedConnection);
+    // Track outstanding saves so the next external TTL tile cannot start before the last one is
+    // saved. Queued delivery keeps each recorder's compression hand-off ahead of its settle signal.
+    connect(m_dataRecorder, SIGNAL(OutputSettled(QString,qlonglong)),
+            SLOT(OnRecorderOutputSettled(QString,qlonglong)), Qt::QueuedConnection);
+    connect(m_rawdataRecorder, SIGNAL(OutputSettled(QString,qlonglong)),
+            SLOT(OnRecorderOutputSettled(QString,qlonglong)), Qt::QueuedConnection);
+    connect(m_dataRecorder, SIGNAL(NiftiFileReadyForCompression(QString,QString,bool)),
+            SLOT(OnCompressionQueued()), Qt::QueuedConnection);
+    connect(m_rawdataRecorder, SIGNAL(NiftiFileReadyForCompression(QString,QString,bool)),
+            SLOT(OnCompressionQueued()), Qt::QueuedConnection);
+    connect(m_niftiCompressionWorker, SIGNAL(JobFinished()),
+            SLOT(OnCompressionJobFinished()), Qt::QueuedConnection);
     m_threadNiftiCompression.start();
 
     // Create one reusable non-modal error dialog owned by the main window.
@@ -949,6 +964,8 @@ void MainWindow::DoScan(int nProcessMode, bool autoRecordToCache)
         m_dataRecorder->SetMinimumScanId(m_dataSource->GetScanId() + 1);
         m_bRecorderCompletionHandled = false;
         m_dataRecorder->Start();
+        if (m_dataRecorder->IsRecording())
+            ++m_nRecorderOutputsPending; // Settled by exactly one OutputSettled signal.
         connect(m_dataHandler, SIGNAL(ProcessedDataReady(const float*,int,int,qlonglong,bool)),
                 m_dataRecorder, SLOT(OnProcessedDataAvailable(const float*,int,int,qlonglong,bool)),
                 Qt::ConnectionType(Qt::UniqueConnection|Qt::QueuedConnection));
@@ -1497,6 +1514,8 @@ void MainWindow::OnRecord(bool bManualStart)
         m_dataRecorder->SetStartFrame(m_dataHandler->GetCurrentSourceFrame()+1);
         m_dataRecorder->SetMinimumScanId(minimumScanId);
         m_dataRecorder->Start();
+        if (m_dataRecorder->IsRecording())
+            ++m_nRecorderOutputsPending; // Settled by exactly one OutputSettled signal.
 
         connect(m_dataHandler, SIGNAL(ProcessedDataReady(const float*,int,int,qlonglong,bool)),
                 m_dataRecorder, SLOT(OnProcessedDataAvailable(const float*,int,int,qlonglong,bool)),
@@ -1512,6 +1531,8 @@ void MainWindow::OnRecord(bool bManualStart)
         m_rawdataRecorder->SetStartFrame(m_dataHandler->GetCurrentSourceFrame()+1);
         m_rawdataRecorder->SetMinimumScanId(minimumScanId);
         m_rawdataRecorder->Start();
+        if (m_rawdataRecorder->IsRecording())
+            ++m_nRecorderOutputsPending; // Settled by exactly one OutputSettled signal.
 //        connect(m_dataSource, SIGNAL(DataAvailable(const qint16*,int,int)),
 //                m_rawdataRecorder, SLOT(OnSourceDataAvailable(const qint16*,int,int)), Qt::UniqueConnection);
         connect(m_dataHandler, SIGNAL(SourceDataBufferReady(const qint16*,int,int,qlonglong)),
@@ -2005,6 +2026,46 @@ void MainWindow::TryRearmExternalTtlRecording()
         return;
     }
 
+    // The next tile may not start scanning until the previous tile's data is fully saved: both
+    // recorders settled, compression finished and en-face maps written. Recorder and compression
+    // completions retry this function directly; map processors are polled.
+    if (TileSavesPending())
+    {
+        // Saving that never finishes ends the session instead of scanning on unsaved data.
+        const qint64 saveTimeoutMs = 120000;
+        if (!m_timerSaveWait.isValid())
+            m_timerSaveWait.start();
+        if (m_timerSaveWait.elapsed() > saveTimeoutMs)
+        {
+            m_timerSaveWait.invalidate();
+            m_bExternalTtlSessionActive = false;
+            m_dataSource->SetRecording(false);
+            m_dataSource->PostRecordingCleanUp();
+            const QString message = QString(
+                "Recording stopped: the previous tile's data was not saved within %1 s, so the "
+                "next tile was not started.").arg(saveTimeoutMs / 1000);
+            qWarning() << message;
+            m_dlgMessage->setText(message);
+            m_dlgMessage->show();
+            return;
+        }
+        if (!m_bSaveWaitPollPending)
+        {
+            m_bSaveWaitPollPending = true;
+            QTimer::singleShot(50, this, [this]()
+            {
+                m_bSaveWaitPollPending = false;
+                TryRearmExternalTtlRecording();
+            });
+        }
+        return;
+    }
+    if (m_timerSaveWait.isValid())
+    {
+        qDebug() << "Previous tile saved after waiting" << m_timerSaveWait.elapsed() << "ms";
+        m_timerSaveWait.invalidate();
+    }
+
     m_bExternalTtlRearmPending = true; // Guard against duplicate zero-delay callbacks.
     // Queue rearm on the GUI event loop after the current completion signal unwinds.
     QTimer::singleShot(0, this, [this]()
@@ -2023,6 +2084,40 @@ void MainWindow::TryRearmExternalTtlRecording()
         qDebug() << "Re-arming external TTL recording for the next tile";
         OnRecord(false); // Create new files and start a source that waits for request LOW.
     });
+}
+
+bool MainWindow::TileSavesPending()
+{
+    return m_nRecorderOutputsPending > 0 ||
+           m_nCompressionsPending > 0 ||
+           m_dataRecorder->PendingMapProcessorCount() > 0;
+}
+
+void MainWindow::OnRecorderOutputSettled(const QString& filename, qlonglong frameCount)
+{
+    m_nRecorderOutputsPending = qMax(0, m_nRecorderOutputsPending - 1);
+    // A tile that received no frames reserved a number and position but saved nothing.
+    if (frameCount <= 0 && m_bExternalTtlSessionActive)
+    {
+        const QString message = QString(
+            "Tile %1 received no frames; no file was saved and its number is skipped.")
+            .arg(QFileInfo(filename).fileName());
+        qWarning() << message;
+        m_dlgMessage->setText(message);
+        m_dlgMessage->show();
+    }
+    TryRearmExternalTtlRecording();
+}
+
+void MainWindow::OnCompressionQueued()
+{
+    ++m_nCompressionsPending;
+}
+
+void MainWindow::OnCompressionJobFinished()
+{
+    m_nCompressionsPending = qMax(0, m_nCompressionsPending - 1);
+    TryRearmExternalTtlRecording();
 }
 
 /// Mirrors a display intensity-range change into the two editable text fields.

@@ -104,6 +104,13 @@ public slots:
     /// Displays a compression-only failure without cancelling acquisition or external-TTL rearm.
     /// @param message Explanation from the compressor; recovery `.nii` remains in `temp`.
     void OnCompressionError(const QString& message);
+    /// Counts a recorder session as saved and retries a TTL rearm that was waiting on it.
+    /// @param filename Session destination path. @param frameCount Zero means nothing was saved.
+    void OnRecorderOutputSettled(const QString& filename, qlonglong frameCount);
+    /// Counts one closed NIfTI handed to the compression worker.
+    void OnCompressionQueued();
+    /// Counts one finished compression job and retries a waiting TTL rearm.
+    void OnCompressionJobFinished();
     void OnCheckboxShow1DView(bool bShow); // Shows or hides the 1D plot window.
     void OnCheckboxShowMapView(bool bShow); // Shows or hides the derived-map window.
     void OnCheckboxNoPreview(bool bNoPreview); // Updates no-preview recording behavior.
@@ -151,6 +158,8 @@ private:
 
     /// Starts the next tile only after both source cleanup and recorder completion.
     void TryRearmExternalTtlRecording();
+    /// True while the previous tile's files, compression or en-face maps are still being saved.
+    bool TileSavesPending();
     /// Logs a completed data file, its creation time, and session JSON in filenames.csv.
     void LogCompletedRecordingFile(const QString& filename);
     /// Returns existing data filenames that the proposed manual Record session would reuse.
@@ -221,7 +230,11 @@ private:
     bool                m_bExternalTtlSourceStopped; // Source half of the rearm barrier.
     bool                m_bExternalTtlCompletionRequested; // Recorder half and duplicate guard.
     bool                m_bExternalTtlRearmPending; // Prevents duplicate queued OnRecord calls.
+    int                 m_nRecorderOutputsPending; // Started recorder sessions not yet settled.
+    int                 m_nCompressionsPending; // Closed NIfTI files still in the gzip worker.
+    bool                m_bSaveWaitPollPending; // A save-wait recheck of the rearm is queued.
     bool                m_bRecorderCompletionHandled; // Non-TTL: this session's completion already ran.
+    QElapsedTimer       m_timerSaveWait; // Time the next TTL tile has waited for saving.
 };
 
 #endif // MAINWINDOW_H: prevent duplicate orchestration declarations.
