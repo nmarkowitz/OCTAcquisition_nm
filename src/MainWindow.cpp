@@ -731,6 +731,7 @@ void MainWindow::On2DMapsSaved(const QStringList &filenames_in)
 {
     QStringList filenames = filenames_in; // Mutable copy retained for legacy filtering logic.
     // MapProcessor outputs are recording files too, so give each one its own CSV row.
+    QSet<QString> usedParents; // Tiles whose maps arrived; all of a tile's maps come in one call.
     foreach (const QString& fileName, filenames)
     {
         if (!QFileInfo(fileName).exists())
@@ -741,9 +742,38 @@ void MainWindow::On2DMapsSaved(const QStringList &filenames_in)
                                      : QFileInfo(m_recordingManifestPath).fileName();
         const QString mappingKey =
             QDir::cleanPath(QFileInfo(fileName).absoluteFilePath()).toLower();
+        // Copy number/slice/acq/tile from the processed volume this map was derived from.
+        for (auto parent = m_mapOutputParents.constBegin();
+             parent != m_mapOutputParents.constEnd(); ++parent)
+        {
+            if (!mappingKey.startsWith(parent.key() + "_"))
+                continue;
+            const QVariantMap& tile = parent.value();
+            pendingMapping["number"] = tile.value("number");
+            if (tile.contains("slice"))
+            {
+                pendingMapping["slice"] = tile.value("slice");
+                pendingMapping["acq"] = tile.value("acq");
+                pendingMapping["tile"] = tile.value("tile");
+            }
+            if (tile.contains("json"))
+                pendingMapping["json"] = tile.value("json");
+            // A descriptive processed name gets the same map suffix, e.g. `_aip.nii`.
+            const QString parentDesc = tile.value("descname").toString();
+            if (parentDesc.endsWith(".nii", Qt::CaseInsensitive))
+            {
+                const QString suffix = QFileInfo(fileName).fileName().mid(
+                    QFileInfo(parent.key()).fileName().size());
+                pendingMapping["descname"] = parentDesc.left(parentDesc.size() - 4) + suffix;
+            }
+            usedParents.insert(parent.key());
+            break;
+        }
         m_pendingFileMappings[mappingKey] = pendingMapping;
         LogCompletedRecordingFile(fileName);
     }
+    foreach (const QString& parentKey, usedParents)
+        m_mapOutputParents.remove(parentKey);
     QString fn; // Average-intensity-projection path selected for primary map loading.
     QString fn2; // Maximum-intensity-projection companion path.
     // Identify map roles from filename suffixes.
@@ -1444,6 +1474,11 @@ void MainWindow::OnRecord(bool bManualStart)
         const QString mappingKey =
             QDir::cleanPath(QFileInfo(outputPath).absoluteFilePath()).toLower();
         m_pendingFileMappings[mappingKey] = pendingMapping;
+        // MapProcessor names its outputs `<processed name>_<map>.nii`; keep this tile's fields so
+        // those rows get the same number, slice, acquisition and tile as their parent volume.
+        if (outputPath == processedOutputPath && nScanMode == Global::Mode3D &&
+            mappingKey.endsWith(".nii"))
+            m_mapOutputParents[mappingKey.left(mappingKey.size() - 4)] = pendingMapping;
     }
 
     // Record the running scan when Record joins one; otherwise only the scan started below, whose

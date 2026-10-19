@@ -209,6 +209,7 @@ private:
     QString m_recordingManifestPath; // One stable JSON path shared by every file in a Record session.
     QVariantList m_recordingSessionUnits; // Per-tile settings retained while rewriting the one JSON.
     QMap<QString, QVariantMap> m_pendingFileMappings; // CSV metadata keyed by original data path.
+    QMap<QString, QVariantMap> m_mapOutputParents; // Tile CSV fields for MapProcessor outputs, keyed by lowercase processed path without ".nii".
 
     bool m_b3DFocusing; // True while the 3D focus-finding workflow is active.
     bool m_bAutoTransferData; // True when saved files should be sent automatically.
