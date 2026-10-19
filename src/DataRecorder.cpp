@@ -33,6 +33,13 @@
 // Retain volume-reading declarations used by associated recorder workflows.
 #include "VolumeReader.h"
 
+/// Removes the `temp` staging directory that holds `workingFilename` once nothing is left in it.
+/// `rmdir` refuses a non-empty directory, so failed or in-progress files always stay.
+void RemoveEmptyStagingDirectory(const QString& workingFilename)
+{
+    QDir().rmdir(QFileInfo(workingFilename).absolutePath());
+}
+
 /// Initializes deterministic recorder settings and starts every map-processing worker thread.
 /// @param parent Optional Qt owner; the application normally moves this object to a recorder thread.
 DataRecorder::DataRecorder(QObject *parent) : QObject(parent),
@@ -161,22 +168,15 @@ void DataRecorder::Start()
         }
         else
         {
-            // Every NIfTI mode uses one staging directory so no partial output reaches the
-            // acquisition root. Uncompressed files are promoted after close; compressed files
-            // remain here through gzip creation.
+            // Every NIfTI mode stages in `temp` so no partial output reaches the acquisition
+            // root. Uncompressed files are promoted after close; compressed files remain here
+            // through gzip creation.
             const QFileInfo finalFileInfo(m_strFilename);
             const QString workingDirectory = finalFileInfo.dir().filePath("temp");
             m_strNiftiWorkingFilename =
                 QDir(workingDirectory).filePath(finalFileInfo.fileName());
 
-            // Create the shared staging directory at Start, but keep the NIfTI file itself lazy.
-            if (!QDir().mkpath(workingDirectory))
-            {
-                m_bRecording = false;
-                emit Error(QString("Cannot create the NIfTI staging directory: %1")
-                           .arg(workingDirectory));
-                return;
-            }
+            // The staging directory is created with the first frame's file and removed once empty.
 
             // Never overwrite an abandoned or concurrently active working file.
             if (QFile::exists(m_strNiftiWorkingFilename))
@@ -295,6 +295,7 @@ void DataRecorder::DoClose()
     if (closedFrameCount <= 0)
     {
         QFile::remove(m_strNiftiWorkingFilename);
+        RemoveEmptyStagingDirectory(m_strNiftiWorkingFilename);
         return;
     }
 
@@ -337,6 +338,7 @@ void DataRecorder::DoClose()
     }
 
     m_bNiftiFinalized = true;
+    RemoveEmptyStagingDirectory(m_strNiftiWorkingFilename);
 }
 
 // The following fully commented legacy implementation previously wrote AIP/MIP and polarization
@@ -617,7 +619,16 @@ bool DataRecorder::OpenNiftiWriterForFirstFrame()
         return false;
     }
 
-    if (!m_niftiWriter.Open(qPrintable(m_strNiftiWorkingFilename), m_niftiHeader))
+    bool opened = m_niftiWriter.Open(qPrintable(m_strNiftiWorkingFilename), m_niftiHeader);
+    // Another recorder or the compressor may remove the empty `temp` just after mkpath; retry once.
+    if (!opened && !QDir(workingDirectory).exists())
+    {
+        m_niftiWriter.Close();
+        QFile::remove(m_strNiftiWorkingFilename);
+        opened = QDir().mkpath(workingDirectory) &&
+                 m_niftiWriter.Open(qPrintable(m_strNiftiWorkingFilename), m_niftiHeader);
+    }
+    if (!opened)
     {
         // The NIfTI library can leave a header-sized file behind when opening fails.
         m_niftiWriter.Close();

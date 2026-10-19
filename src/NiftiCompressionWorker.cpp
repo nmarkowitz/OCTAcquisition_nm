@@ -1,6 +1,7 @@
 /// @file NiftiCompressionWorker.cpp
 /// Implements asynchronous, failure-safe gzip compression for closed NIfTI acquisition files.
 #include "NiftiCompressionWorker.h"
+#include "DataRecorder.h"
 
 #include <QFile>
 
@@ -129,5 +130,6 @@ void NiftiCompressionWorker::CompressFile(const QString& sourceFileName,
         emit Error(QString("Compressed %1 but could not remove the original file %2.")
                    .arg(finalFileName, sourceFileName));
     }
+    RemoveEmptyStagingDirectory(sourceFileName);
     emit FileReady(finalFileName, rawData);
 }

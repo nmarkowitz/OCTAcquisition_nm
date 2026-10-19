@@ -27,6 +27,9 @@
 /// Forward declaration of the per-scan 3D map/surface processing worker.
 class MapProcessor;
 
+/// Removes the `temp` staging directory of `workingFilename` when it is empty.
+void RemoveEmptyStagingDirectory(const QString& workingFilename);
+
 /// Persists raw or processed acquisition frames and finalizes per-volume products.
 ///
 /// One instance records processed frames and another records raw frames. The external-TTL
