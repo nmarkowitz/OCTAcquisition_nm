@@ -2,6 +2,7 @@
 #define MAPPROCESSOR_H
 
 #include <QObject>
+#include <QElapsedTimer>
 #include "NiftiWriter.h"
 
 class MapProcessor : public QObject
@@ -76,6 +77,7 @@ private:
     QList<float*>   m_listMIP;
     float*  m_dataSurface3D;
     int     m_nFramesReceived;
+    QElapsedTimer m_surfacePreviewTimer; // Throttles the display-only 2D preview in 3D mode.
 };
 
 #endif // MAPPROCESSOR_H

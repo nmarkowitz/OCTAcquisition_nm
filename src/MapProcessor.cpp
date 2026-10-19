@@ -526,12 +526,36 @@ void MapProcessor::ProcessFrame(int nFrame)
     if (m_bUseSurfaceFinding && m_bSurfaceFinding3D && !m_dataSurface3D)
     {
         if (++m_nFramesReceived < m_nFrames)
+        {
+            // Live display only: the 3D surface does not exist yet, so show a throttled per-B-scan
+            // 2D estimate. It is never used for projections, crops or the saved surface map.
+            const qint64 previewIntervalMs = 100;
+            if (!m_surfacePreviewTimer.isValid() ||
+                m_surfacePreviewTimer.elapsed() >= previewIntervalMs)
+            {
+                m_surfacePreviewTimer.restart();
+                QVector<float> preview(m_nX);
+                SurfaceFind2D(m_buffers[nFrame], preview.data(), m_nX, processedDepth,
+                              autoCorr_offset, processedDepth - 2, refinementRange);
+                emit SurfaceFindingDataAvailable(preview, m_nX, m_nSurfaceFindingOffset,
+                                                 m_nSurfaceFindingDepth);
+            }
             return;
+        }
 
         m_dataSurface3D = new float[m_nX * m_nFrames];
         const std::vector<const float*> frames(m_buffers.begin(), m_buffers.end());
         SurfaceFind3D(frames, m_dataSurface3D, m_nX, processedDepth, autoCorr_offset,
                       processedDepth - 2, refinementRange);
+
+        // Show the surface actually used for this tile once (its last B-scan), instead of a
+        // burst of one overlay per frame. Emit before the loop: the last ProcessFrame() queues
+        // VolumeProcessed, after which this processor may be released.
+        QVector<float> finalSurface(m_nX);
+        memcpy(finalSurface.data(), m_dataSurface3D + (m_nFrames - 1) * m_nX,
+               sizeof(float) * m_nX);
+        emit SurfaceFindingDataAvailable(finalSurface, m_nX, m_nSurfaceFindingOffset,
+                                         m_nSurfaceFindingDepth);
 
         for (int frameIndex = 0; frameIndex < m_nFrames; ++frameIndex)
             ProcessFrame(frameIndex);
@@ -592,7 +616,7 @@ void MapProcessor::ProcessFrame(int nFrame)
         {
             // Search from coarse indices 10 through min(700, depth-2). Both source layouts currently use the first
             // processed intensity plane as the surface detector input.
-            qDebug() << "Surface Find dDepth:" << qMin(576, processedDepth - 2);
+            // qDebug() << "Surface Find dDepth:" << qMin(576, processedDepth - 2);
             SurfaceFind2D(frame, surface, m_nX, processedDepth, autoCorr_offset,processedDepth - 2, refinementRange);
         }
 
@@ -601,9 +625,13 @@ void MapProcessor::ProcessFrame(int nFrame)
         // while projections below apply `surfaceOffset` internally.
         //emit SurfaceFindingDataAvailable(surface, m_nX, 0, projectionDepth);
         // Emit an owned copy: the receiver runs later on other threads, after `surface` is freed.
-        QVector<float> surfaceCopy(m_nX);
-        memcpy(surfaceCopy.data(), surface, sizeof(float) * m_nX);
-        emit SurfaceFindingDataAvailable(surfaceCopy, m_nX, m_nSurfaceFindingOffset, projectionDepth);
+        // The whole-tile 3D surface is published once by the 3D branch above, not per frame.
+        if (!m_dataSurface3D)
+        {
+            QVector<float> surfaceCopy(m_nX);
+            memcpy(surfaceCopy.data(), surface, sizeof(float) * m_nX);
+            emit SurfaceFindingDataAvailable(surfaceCopy, m_nX, m_nSurfaceFindingOffset, projectionDepth);
+        }
     }
 
     // Calculate the ordinary AIP/MIP and optional surface-relative crop one lateral column at a time.

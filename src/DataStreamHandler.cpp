@@ -60,6 +60,7 @@ void DataStreamHandler::Reset()
 {
     m_nSourceFrame = -1; // Sentinel meaning no raw frame has been accepted.
     m_nProcessedFrame = -1; // Sentinel meaning no processed frame has been displayed.
+    m_displayTimer.invalidate(); // The first frame of the next scan is displayed immediately.
     // Delete retained arrays so a new scan cannot see data from the previous scan.
     ReleaseAllBuffers();
 }
@@ -212,6 +213,15 @@ void DataStreamHandler::OnFrameProcessed(const float* ptr, int nsize, int frame_
     if (m_nProcessedFrame < frame_number)
     {
         m_nProcessedFrame = frame_number; // New highest processed frame displayed this run.
+
+        // Refresh the live display at most ~30 times per second. Frames in between are not sent,
+        // so the view keeps showing the last displayed B-scan and makes no draw call for them.
+        // Recording is unaffected: ProcessedDataReady above still carries every frame.
+        const qint64 displayIntervalMs = 1000 / 30;
+        if (m_displayTimer.isValid() && m_displayTimer.elapsed() < displayIntervalMs)
+            return;
+        m_displayTimer.restart();
+
         // Send the newest ring allocation to the live image display.
         emit DisplayDataReady(m_bufferProcessed.last(), nsize, frame_number);
 

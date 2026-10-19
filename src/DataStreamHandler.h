@@ -13,6 +13,7 @@
 #include <QThread>
 // Serialize ring mutations performed from acquisition and processing callbacks.
 #include <QMutex>
+#include <QElapsedTimer>
 
 /// Copies source frames into bounded rings and dispatches processing/display work.
 ///
@@ -78,6 +79,7 @@ public slots:
 private:
     int   m_nSourceFrame; // Highest source frame number accepted during the current run.
     int   m_nProcessedFrame; // Highest processed frame number published to display.
+    QElapsedTimer m_displayTimer; // Time since the last frame was sent to the live display.
     int   m_nFrameTarget; // Optional explicit input-frame limit; zero disables the limit.
 
     QList<qint16*> m_bufferSource; // Owns copied raw signed-16-bit frames in arrival order.
