@@ -4,4 +4,8 @@ image_viewer_testing/build/
 
 *.nii
 *.nii.gz
+*.avilive_pipeline_benchmark/build/
+
 *.avi
+
+*.bat
