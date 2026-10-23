@@ -158,7 +158,8 @@ private:
 
     /// Starts the next tile only after both source cleanup and recorder completion.
     void TryRearmExternalTtlRecording();
-    /// True while the previous tile's files, compression or en-face maps are still being saved.
+    /// True while the previous tile's files are still open or the background saving backlog
+    /// (compression, en-face maps) is more than a few tiles behind.
     bool TileSavesPending();
     /// Logs a completed data file, its creation time, and session JSON in filenames.csv.
     void LogCompletedRecordingFile(const QString& filename);

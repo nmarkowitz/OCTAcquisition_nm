@@ -2026,12 +2026,12 @@ void MainWindow::TryRearmExternalTtlRecording()
         return;
     }
 
-    // The next tile may not start scanning until the previous tile's data is fully saved: both
-    // recorders settled, compression finished and en-face maps written. Recorder and compression
+    // The next tile may not start scanning until the previous tile's files are closed and the
+    // background saving backlog is small (see TileSavesPending). Recorder and compression
     // completions retry this function directly; map processors are polled.
     if (TileSavesPending())
     {
-        // Saving that never finishes ends the session instead of scanning on unsaved data.
+        // A backlog that never drains ends the session instead of scanning on unsaved data.
         const qint64 saveTimeoutMs = 120000;
         if (!m_timerSaveWait.isValid())
             m_timerSaveWait.start();
@@ -2062,7 +2062,7 @@ void MainWindow::TryRearmExternalTtlRecording()
     }
     if (m_timerSaveWait.isValid())
     {
-        qDebug() << "Previous tile saved after waiting" << m_timerSaveWait.elapsed() << "ms";
+        qDebug() << "Saving caught up after waiting" << m_timerSaveWait.elapsed() << "ms";
         m_timerSaveWait.invalidate();
     }
 
@@ -2088,9 +2088,15 @@ void MainWindow::TryRearmExternalTtlRecording()
 
 bool MainWindow::TileSavesPending()
 {
+    // The next tile reuses both recorders, so their files must be closed first. Gzip compression
+    // and en-face maps (3D surface finding takes seconds per tile) of earlier tiles keep running
+    // in the background while the stage moves and the next tile scans, up to this many tiles
+    // behind, so memory and the temp folder stay bounded when saving is slower than scanning.
+    const int maxBackgroundTiles = 3;
+    const int maxCompressionsPerTile = 2; // Raw and processed volumes.
     return m_nRecorderOutputsPending > 0 ||
-           m_nCompressionsPending > 0 ||
-           m_dataRecorder->PendingMapProcessorCount() > 0;
+           m_nCompressionsPending > maxBackgroundTiles * maxCompressionsPerTile ||
+           m_dataRecorder->PendingMapProcessorCount() > maxBackgroundTiles;
 }
 
 void MainWindow::OnRecorderOutputSettled(const QString& filename, qlonglong frameCount)
