@@ -1658,6 +1658,12 @@ void MainWindow::OnSettingChanged(const QString &name)
             m_dataProcessors->SetSpectralShaping(Global::mSettingsProcessing["SpectralShaping"].toBool(),
                     Global::mSettingsProcessing["ApodizationWindow"].toInt());
         }
+        else if (name == "AlineJitterCorrection")
+        {
+            m_dataProcessors->SetAlineJitterCorrection(
+                Global::mSettingsProcessing["AlineJitterCorrection"].toBool());
+        }
+
     }
     else if (sender() == m_panelRecording)
     {
@@ -1749,7 +1755,13 @@ bool MainWindow::UpdateScanInfo(const QVariantMap& info_in)
 
     // Apply spectral shaping even when SizeX is zero, preserving existing processing behavior.
     m_dataProcessors->SetSpectralShaping(info["SpectralShaping"].toBool(), info["ApodizationWindow"].toInt());
+
+    // Default A-line jitter correction to true
+    m_dataProcessors->SetAlineJitterCorrection(info["AlineJitterCorrection"].toBool());
     return true;
+
+    
+
 }
 
 /// Cancels any external session and displays a source/processor error.

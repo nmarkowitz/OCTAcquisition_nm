@@ -120,6 +120,7 @@ void Global::Initialize()
         mSettingsProcessing["DispersionCompensation"] = true;
         mSettingsProcessing["DispersionFactor"] = 10;
         mSettingsProcessing["ApodizationWindow"] = SettingsProcessing::Gaussian;
+        mSettingsProcessing["AlineJitterCorrection"] = false;
     }
 
     mSettingsRecording = s.value("Settings/Recording").toMap();

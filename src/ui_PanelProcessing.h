@@ -33,6 +33,7 @@ public:
     QCheckBox *checkBoxUndersamplingFilter;
     QCheckBox *checkBoxAutocorrelationCompensation;
     QCheckBox *checkBoxSpectralShaping;
+    QCheckBox *checkBoxAlineJitterCorrection;
     QGroupBox *groupBoxDispersion;
     QVBoxLayout *verticalLayout;
     QHBoxLayout *horizontalLayout;
@@ -77,6 +78,11 @@ public:
         checkBoxSpectralShaping->setObjectName(QString::fromUtf8("checkBoxSpectralShaping"));
 
         verticalLayout_2->addWidget(checkBoxSpectralShaping);
+
+        checkBoxAlineJitterCorrection = new QCheckBox(PanelProcessing);
+        checkBoxAlineJitterCorrection->setObjectName(QString::fromUtf8("checkBoxAlineJitterCorrection"));
+
+        verticalLayout_2->addWidget(checkBoxAlineJitterCorrection);
 
         groupBoxDispersion = new QGroupBox(PanelProcessing);
         groupBoxDispersion->setObjectName(QString::fromUtf8("groupBoxDispersion"));
@@ -173,6 +179,10 @@ public:
         checkBoxUndersamplingFilter->setText(QCoreApplication::translate("PanelProcessing", "Undersampling Filter", nullptr));
         checkBoxAutocorrelationCompensation->setText(QCoreApplication::translate("PanelProcessing", "Autocorrelation Compensation", nullptr));
         checkBoxSpectralShaping->setText(QCoreApplication::translate("PanelProcessing", "Spectral Shaping", nullptr));
+        checkBoxAlineJitterCorrection->setText(QCoreApplication::translate("PanelProcessing", "A-line Jitter Correction", nullptr));
+#if QT_CONFIG(tooltip)
+        checkBoxAlineJitterCorrection->setToolTip(QCoreApplication::translate("PanelProcessing", "Realign A-lines that start 1-3 samples late before reconstruction. Raw spectral files are saved unchanged.", nullptr));
+#endif // QT_CONFIG(tooltip)
         groupBoxDispersion->setTitle(QCoreApplication::translate("PanelProcessing", "Dispersion Compensation", nullptr));
         radioButtonDispersionLinear->setText(QCoreApplication::translate("PanelProcessing", "Linear", nullptr));
         radioButtonDispersionCubic->setText(QCoreApplication::translate("PanelProcessing", "Cubic", nullptr));

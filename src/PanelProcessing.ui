@@ -51,6 +51,16 @@
      </property>
     </widget>
    </item>
+      <item>
+    <widget class="QCheckBox" name="checkBoxAlineJitterCorrection">
+     <property name="text">
+      <string>A-line Jitter Correction</string>
+     </property>
+     <property name="toolTip">
+      <string>Realign A-lines that start 1-3 samples late before reconstruction. Raw spectral files are saved unchanged.</string>
+     </property>
+    </widget>
+   </item>
    <item>
     <widget class="QGroupBox" name="groupBoxDispersion">
      <property name="title">

@@ -3,6 +3,7 @@
 
 #include <QObject>
 #include "fftw3.h"
+#include "AlineJitterCorrection.h"
 #include <QMutex>
 #include <QVariantMap>
 
@@ -17,7 +18,7 @@ public:
 
     enum PROCESS_MODE { PM_Reference = 0, PM_Scan, PM_Focus, PM_DepthMeasurement };
 
-//    void PerformFFT_Bscan (int, int, float*,fftwf_complex**, float**);
+//    void PerformFFT_Bscan (int, int, float*,fftwf_complex**,.0.0.0.0.0.0.0. float**);
     void PerformFFT_Bscan_complex (int N, int M, fftwf_complex* Bscan, fftwf_complex** out, float** Profile);
 
     int GetMode()
@@ -90,6 +91,10 @@ public slots:
 //    void SetDispersionCoefficient(float val);
     void SetMode(int nMode);
     void ReceiveData(const qint16* data, int nSize, int nFrame, qlonglong nScanId);
+    void SetAlineJitterCorrection(bool value)
+    {
+        m_bAlineJitterCorrection = value;
+    }
     void SetSpectralShaping(bool value, int nMethod)
     {
         m_bSpectralShaping = value;
@@ -166,6 +171,8 @@ private:
     bool    m_bBusy;
 
     bool    m_bSpectralShaping;
+    bool    m_bAlineJitterCorrection = false;
+    AlineJitterCorrection m_alineJitter;
     bool    m_bUseLog;
     bool    m_bSpectralCalibrationLoaded; // True when the live axes came from external calibration data.
     int     m_nSpectralShapingMethod;

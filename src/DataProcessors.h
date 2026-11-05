@@ -40,6 +40,7 @@ public slots:
     void SetDispersionCoefficient(float value);
     void SetDataInfo(const QVariantMap& info);
     void OnReferenceReady();
+    void SetAlineJitterCorrection(bool val);
     void SetSpectralShaping(bool val, int method);
     void SetSingleFrameDataFlag()
     {

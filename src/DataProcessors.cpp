@@ -192,3 +192,11 @@ void DataProcessors::SetSpectralShaping(bool val, int method)
     }
 }
 
+void DataProcessors::SetAlineJitterCorrection(bool val)
+{
+    for (int i = 0; i < m_processors.size(); i++)
+    {
+        m_processors[i]->SetAlineJitterCorrection(val);
+    }
+}
+

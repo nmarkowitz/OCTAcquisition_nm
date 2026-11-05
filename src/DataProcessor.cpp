@@ -454,6 +454,10 @@ void DataProcessor::ProcessFrame()
     int N = m_nSizeZ;
     int M = m_nSizeX;
 
+    /* Realign A-lines that start a sample or two late */
+    if (m_bAlineJitterCorrection)
+        m_alineJitter.Apply(Bscan_Orig, N, M, m_bDualSource);
+
     /* Mean Ascan and substract mean spectrum*/
     SubtractReference();
 
@@ -885,6 +889,7 @@ void DataProcessor::Resample_Lambda_SweptSource(int N, float DispCoeff, float** 
 QVariantMap DataProcessor::GetReconstructionState() const
 {
     QVariantMap state;
+    state["aline_jitter_correction_enabled"] = m_bAlineJitterCorrection;
     state["sample_count"] = m_nSizeZ;
     state["dual_source"] = m_bDualSource;
     state["reference_ready"] = m_bReferenceReady;

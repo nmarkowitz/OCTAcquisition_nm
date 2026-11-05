@@ -197,6 +197,8 @@ bool ScanMetadataWriter::Write(const QString& manifestFileName, int scanMode,
     root["dispersion_coefficients"] = QJsonArray::fromVariantList(dispersionCoefficients);
     root["nonuniform_phase"] = QJsonArray::fromVariantList(nonuniformPhase);
     root["uniform_phase"] = QJsonArray::fromVariantList(uniformPhase);
+    root["aline_jitter_correction"] =
+        liveProcessingState.value("aline_jitter_correction_enabled").toBool();
 
     // Report the reconstructed-volume geometry used by AIP/MIP. Calculating FOV from the stored
     // sizes and spacings keeps all three geometry fields internally consistent.

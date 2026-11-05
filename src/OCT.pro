@@ -14,6 +14,7 @@ TEMPLATE = app
 include( qtsingleapplication/qtsingleapplication.pri )
 
 SOURCES += main.cpp\
+    AlineJitterCorrection.cpp \
     ImageProcessor.cpp \
     IoBuffer.cpp \
         MainWindow.cpp \
@@ -72,6 +73,7 @@ SOURCES += main.cpp\
     SurfaceFind3.cpp
 
 HEADERS  += MainWindow.h \
+    AlineJitterCorrection.h \
     ImageProcessor.h \
     IoBuffer.h \
     Raw12BitWriter.h \

@@ -22,6 +22,7 @@ PanelProcessing::PanelProcessing(QWidget *parent) :
     Global::SetPropertyName(ui->lineEditDispersionFactor, "DispersionFactor");
     Global::SetPropertyName(ui->comboBoxApodizationWindow, "ApodizationWindow");
     Global::SetPropertyName(ui->checkBoxSpectralShaping, "SpectralShaping");
+    Global::SetPropertyName(ui->checkBoxAlineJitterCorrection, "AlineJitterCorrection");
     connect(ui->checkBoxImageFieldCorrection, SIGNAL(toggled(bool)), SLOT(OnControlValueChanged()));
     connect(ui->checkBoxUndersamplingFilter, SIGNAL(toggled(bool)), SLOT(OnControlValueChanged()));
     connect(ui->checkBoxAutocorrelationCompensation, SIGNAL(toggled(bool)), SLOT(OnControlValueChanged()));
@@ -29,6 +30,7 @@ PanelProcessing::PanelProcessing(QWidget *parent) :
     connect(ui->radioButtonDispersionLinear, SIGNAL(toggled(bool)), SLOT(OnControlValueChanged()));
     connect(ui->comboBoxApodizationWindow, SIGNAL(currentIndexChanged(int)), SLOT(OnControlValueChanged()));
     connect(ui->checkBoxSpectralShaping, SIGNAL(toggled(bool)), SLOT(OnControlValueChanged()));
+    connect(ui->checkBoxAlineJitterCorrection, SIGNAL(toggled(bool)), SLOT(OnControlValueChanged()));
 }
 
 PanelProcessing::~PanelProcessing()
@@ -48,6 +50,7 @@ void PanelProcessing::SetSettings(const QVariantMap &map)
     ui->checkBoxUndersamplingFilter->setChecked(map["UndersamplingFilter"].toBool());
     ui->checkBoxAutocorrelationCompensation->setChecked(map["AutocorrelationCompensation"].toBool());
     ui->checkBoxSpectralShaping->setChecked(map["SpectralShaping"].toBool());
+    ui->checkBoxAlineJitterCorrection->setChecked(map["AlineJitterCorrection"].toBool());
     if (map["DispersionCompensation"].toInt() == SettingsProcessing::Linear)
         ui->radioButtonDispersionLinear->setChecked(true);
     else
@@ -69,7 +72,7 @@ QVariantMap PanelProcessing::GetSettings()
     map["DispersionFactor"] = val;
     map["ApodizationWindow"] = ui->comboBoxApodizationWindow->currentIndex();
     map["SpectralShaping"] = ui->checkBoxSpectralShaping->isChecked();
-
+    map["AlineJitterCorrection"] = ui->checkBoxAlineJitterCorrection->isChecked();
     return map;
 }
 
