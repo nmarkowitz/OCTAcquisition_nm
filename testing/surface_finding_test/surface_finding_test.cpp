@@ -9,9 +9,20 @@
 ///     <name>_processed_mip.nii              maximum-intensity projection above the surface
 ///     <name>_processed_aip.nii              average-intensity projection (always written by the app)
 ///
-/// With --artifact, the intensity volume is instead rebuilt from the tile's *_spectral.nii with the
+/// With --artifact, the intensity volume is instead rebuilt from the tile's raw spectra (the older
+/// <name>_spectral.nii, or spectral_####.nii next to spectral_####_processed.nii) with the
 /// A-line jitter and fixed-pattern background correction (ArtifactReconstruction.cpp), using the
 /// calibration in a recording_session_*.json, and that volume is written as <name>_processed.nii.
+/// --jitter chooses how the A-line jitter is found:
+///     whole-tile  against the whole tile's mean spectrum, as in the Julia code (default)
+///     live        the application's AlineJitterCorrection (src/) on each B-scan by itself, as
+///                 DataProcessor does with "A-line Jitter Correction" ticked; also reports how
+///                 often its shifts agree with whole-tile and the time per B-scan
+///     off         no jitter correction (background correction only)
+///
+/// --surface-depth n skips surface finding and uses depth index n (as in the surface_finding map)
+/// as the surface of every A-line; the projection window is then the --depth samples ending
+/// --offset samples above it.
 ///
 /// Note that SurfaceFind2D also writes its intermediate maps for the first frame it processes to
 /// e:\temp\surface_find_*.nii, as it does in the application.
@@ -26,10 +37,12 @@
 #include <QRegularExpression>
 #include <QSet>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <vector>
 
+#include "AlineJitterCorrection.h"
 #include "ArtifactReconstruction.h"
 #include "MapProcessor.h"
 #include "nifti1_io.h"
@@ -40,16 +53,45 @@ namespace
 const char* kProcessedSuffix = "_processed.nii";
 const char* kSpectralSuffix = "_spectral.nii";
 
+/// How --artifact finds the A-line jitter.
+enum JitterMode
+{
+    JitterWholeTile,
+    JitterLive,
+    JitterOff
+};
+
+const char* JitterModeName(JitterMode mode)
+{
+    return mode == JitterLive ? "live" : (mode == JitterOff ? "off" : "whole-tile");
+}
+
+/// Percentage of A-lines moved and the count of each shift -3..3.
+QString ShiftSummary(const std::vector<int>& shifts)
+{
+    int counts[2 * AlineJitterCorrection::kMaxShift + 1] = {0};
+    for (size_t i = 0; i < shifts.size(); i++)
+        counts[shifts[i] + AlineJitterCorrection::kMaxShift]++;
+    const int unmoved = counts[AlineJitterCorrection::kMaxShift];
+    QString text = QString("%1% moved, shifts").arg(
+        shifts.empty() ? 0.0 : 100.0 * (shifts.size() - unmoved) / shifts.size(), 0, 'f', 2);
+    for (int k = -AlineJitterCorrection::kMaxShift; k <= AlineJitterCorrection::kMaxShift; k++)
+        text += QString(" %1:%2").arg(k).arg(counts[k + AlineJitterCorrection::kMaxShift]);
+    return text;
+}
+
 struct Settings
 {
     QDir outputDir;
     bool useSurfaceFinding;
     bool surface3D;
+    int fixedSurface; // Depth index used as the surface for every A-line; -1 detects it.
     int depth;
     int offset;
     bool secondAngle;
     bool copyProcessed;
     bool artifact;
+    JitterMode jitter; // Used with --artifact.
     SpectralCalibration calibration; // Used with --artifact.
 };
 
@@ -106,6 +148,13 @@ bool ProcessVolume(const QString& inputPath, const Settings& settings)
     const int frameCount = image->nz;
     const int frameSize = sizeX * processedDepth;
     const float* volume = static_cast<const float*>(image->data);
+    if (settings.fixedSurface >= processedDepth)
+    {
+        fprintf(stderr, "    --surface-depth %d is outside the volume's %d depth samples\n",
+                settings.fixedSurface, processedDepth);
+        nifti_image_free(image);
+        return false;
+    }
 
     // The application writes derived maps next to the processed file, named from its path.
     const QString outputProcessed = settings.outputDir.absoluteFilePath(inputInfo.fileName());
@@ -113,9 +162,13 @@ bool ProcessVolume(const QString& inputPath, const Settings& settings)
     std::vector<float> rebuilt;
     if (settings.artifact)
     {
-        QString spectralPath = inputInfo.absoluteFilePath();
-        spectralPath.chop(int(strlen(kProcessedSuffix)));
-        spectralPath += kSpectralSuffix;
+        // Older recordings pair <name>_processed.nii with <name>_spectral.nii; current ones pair
+        // spectral_####_processed.nii with the raw spectral_####.nii.
+        QString stem = inputInfo.absoluteFilePath();
+        stem.chop(int(strlen(kProcessedSuffix)));
+        QString spectralPath = stem + kSpectralSuffix;
+        if (!QFileInfo::exists(spectralPath) && QFileInfo::exists(stem + ".nii"))
+            spectralPath = stem + ".nii";
         nifti_image* spectral = nifti_image_read(qPrintable(QDir::toNativeSeparators(spectralPath)), 1);
         if (!spectral)
         {
@@ -132,9 +185,55 @@ bool ProcessVolume(const QString& inputPath, const Settings& settings)
                         .arg(spectral->nx).arg(spectral->ny).arg(spectral->nz).arg(spectral->nbyper)
                         .arg(2 * sizeX).arg(frameCount);
         else
-            ok = ReconstructArtifactCorrected(static_cast<const short*>(spectral->data), spectral->nx,
-                                              sizeX, frameCount, processedDepth, settings.calibration,
-                                              &rebuilt, &error);
+        {
+            const short* samples = static_cast<const short*>(spectral->data);
+            const int sampleCount = spectral->nx;
+            std::vector<int> shifts;
+            if (settings.jitter == JitterOff)
+            {
+                shifts.assign(size_t(frameCount) * sizeX, 0);
+            }
+            else
+            {
+                const std::vector<int> wholeTile =
+                    FindArtifactShifts(samples, sampleCount, sizeX, frameCount);
+                printf("    jitter whole-tile: %s\n", qPrintable(ShiftSummary(wholeTile)));
+                shifts = wholeTile;
+                if (settings.jitter == JitterLive)
+                {
+                    double msPerBscan = 0;
+                    shifts = FindLiveShifts(samples, sampleCount, sizeX, frameCount, &msPerBscan);
+                    // A B-scan's own template can line its A-lines up one sample away from the
+                    // whole-tile template; they are then aligned with each other but offset from
+                    // other B-scans. So also count agreement after each B-scan's commonest offset.
+                    const int maxDiff = 2 * AlineJitterCorrection::kMaxShift;
+                    size_t agree = 0;
+                    size_t agreeWithOffset = 0;
+                    int offsetFrames = 0;
+                    for (int frame = 0; frame < frameCount; frame++)
+                    {
+                        int counts[2 * maxDiff + 1] = {0};
+                        for (int x = 0; x < sizeX; x++)
+                        {
+                            const size_t i = size_t(frame) * sizeX + x;
+                            counts[shifts[i] - wholeTile[i] + maxDiff]++;
+                        }
+                        const int commonest = int(std::max_element(counts, counts + 2 * maxDiff + 1) - counts);
+                        agree += counts[maxDiff];
+                        agreeWithOffset += counts[commonest];
+                        offsetFrames += commonest != maxDiff;
+                    }
+                    const double total = shifts.empty() ? 1.0 : double(shifts.size());
+                    printf("    jitter live:       %s\n", qPrintable(ShiftSummary(shifts)));
+                    printf("    live agrees with whole-tile on %.2f%% of A-lines, %.2f%% allowing one "
+                           "offset per B-scan (%d of %d B-scans offset); %.2f ms per B-scan\n",
+                           100.0 * agree / total, 100.0 * agreeWithOffset / total, offsetFrames,
+                           frameCount, msPerBscan);
+                }
+            }
+            ok = ReconstructArtifactCorrected(samples, sampleCount, sizeX, frameCount, processedDepth,
+                                              settings.calibration, shifts, &rebuilt, &error);
+        }
         nifti_image_free(spectral);
         if (!ok)
         {
@@ -181,6 +280,13 @@ bool ProcessVolume(const QString& inputPath, const Settings& settings)
         processor.m_bDualSource = false;
         // MapProcessor expects the raw spectral sample count; processed depth is half of it.
         processor.Allocate(sizeX, frameCount, processedDepth * 2, frameSize);
+        if (settings.fixedSurface >= 0)
+        {
+            // A whole-tile surface supplied up front replaces detection; the projections, crops
+            // and saved surface map then use this depth for every A-line.
+            const std::vector<float> surface(size_t(sizeX) * frameCount, float(settings.fixedSurface));
+            processor.SetSurface(surface.data());
+        }
 
         QObject::connect(&processor, &MapProcessor::Error,
                          [](const QString& msg) { fprintf(stderr, "    error: %s\n", qPrintable(msg)); });
@@ -255,6 +361,10 @@ int main(int argc, char* argv[])
                                        "Use whole-tile surface finding (SurfaceFind3D).");
     QCommandLineOption noSurfaceOption("no-surface-finding",
                                        "Disable surface finding (fixed projection window).");
+    QCommandLineOption surfaceDepthOption("surface-depth",
+                                          "Skip surface finding and use this depth index (as in the "
+                                          "surface_finding map) as the surface of every A-line.",
+                                          "n");
     QCommandLineOption noCopyOption("no-copy-processed",
                                     "Do not copy the input processed.nii to the output directory.");
     QCommandLineOption artifactOption("artifact",
@@ -264,10 +374,15 @@ int main(int argc, char* argv[])
                                          "recording_session_*.json with the k-space and dispersion "
                                          "calibration for --artifact (default: first one in the input directory).",
                                          "json");
+    QCommandLineOption jitterOption("jitter",
+                                    "A-line jitter correction for --artifact: whole-tile (Julia, default), "
+                                    "live (the application's per-B-scan AlineJitterCorrection) or off.",
+                                    "mode", "whole-tile");
     QCommandLineOption verboseOption("verbose", "Show the application's qDebug output.");
     parser.addOptions({inputDirOption, outputDirOption, tilesOption, depthOption, offsetOption,
-                       secondAngleOption, surface3DOption, noSurfaceOption, noCopyOption,
-                       artifactOption, calibrationOption, verboseOption});
+                       secondAngleOption, surface3DOption, noSurfaceOption, surfaceDepthOption,
+                       noCopyOption,
+                       artifactOption, calibrationOption, jitterOption, verboseOption});
     parser.process(app);
 
     Settings settings;
@@ -283,8 +398,44 @@ int main(int argc, char* argv[])
     settings.useSurfaceFinding = !parser.isSet(noSurfaceOption);
     settings.secondAngle = parser.isSet(secondAngleOption);
     settings.surface3D = parser.isSet(surface3DOption);
+    settings.fixedSurface = -1;
+    if (parser.isSet(surfaceDepthOption))
+    {
+        bool okSurface = false;
+        settings.fixedSurface = parser.value(surfaceDepthOption).toInt(&okSurface);
+        if (!okSurface || settings.fixedSurface < 0)
+        {
+            fprintf(stderr, "Invalid --surface-depth.\n");
+            return 1;
+        }
+        if (parser.isSet(noSurfaceOption) || settings.surface3D)
+        {
+            fprintf(stderr, "--surface-depth replaces surface finding; do not combine it with "
+                            "--no-surface-finding or --surface-3d.\n");
+            return 1;
+        }
+        // MapProcessor takes a supplied surface through its whole-tile (3D) path.
+        settings.surface3D = true;
+    }
     settings.copyProcessed = !parser.isSet(noCopyOption);
     settings.artifact = parser.isSet(artifactOption);
+    const QString jitter = parser.value(jitterOption);
+    if (jitter == "whole-tile")
+        settings.jitter = JitterWholeTile;
+    else if (jitter == "live")
+        settings.jitter = JitterLive;
+    else if (jitter == "off")
+        settings.jitter = JitterOff;
+    else
+    {
+        fprintf(stderr, "Invalid --jitter: use whole-tile, live or off.\n");
+        return 1;
+    }
+    if (parser.isSet(jitterOption) && !settings.artifact)
+    {
+        fprintf(stderr, "--jitter needs --artifact: the jitter is corrected in the spectra.\n");
+        return 1;
+    }
 
     // Collect the selected inputs.
     QStringList inputs;
@@ -302,13 +453,15 @@ int main(int argc, char* argv[])
             fprintf(stderr, "Invalid --tiles value.\n");
             return 1;
         }
-        const QRegularExpression tilePattern("_tile-(\\d+)_");
+        // Tile number from sub-..._tile-0001_..._processed.nii or spectral_0001_processed.nii.
+        const QRegularExpression tilePattern("_tile-(\\d+)_|^spectral_(\\d+)_processed\\.nii$");
         const QStringList names = inputDir.entryList(QStringList() << QString("*") + kProcessedSuffix,
                                                      QDir::Files, QDir::Name);
         foreach (const QString& name, names)
         {
             const QRegularExpressionMatch match = tilePattern.match(name);
-            if (tiles.isEmpty() || (match.hasMatch() && tiles.contains(match.captured(1).toInt())))
+            const QString tile = match.captured(1).isEmpty() ? match.captured(2) : match.captured(1);
+            if (tiles.isEmpty() || (match.hasMatch() && tiles.contains(tile.toInt())))
                 inputs << inputDir.absoluteFilePath(name);
         }
     }
@@ -350,7 +503,15 @@ int main(int argc, char* argv[])
         const QString base = QDir(QStringLiteral(TESTING_DIR)).absoluteFilePath("output");
         const QString dataset = parser.positionalArguments().isEmpty()
             ? inputDir.dirName() : QFileInfo(inputs.first()).dir().dirName();
-        outputPath = QDir(base).absoluteFilePath(dataset + (settings.artifact ? "_artifact" : ""));
+        // Non-default jitter modes get their own folder so runs can be compared side by side.
+        QString suffix;
+        if (settings.artifact)
+            suffix = settings.jitter == JitterWholeTile
+                ? QString("_artifact")
+                : QString("_artifact_jitter-%1").arg(JitterModeName(settings.jitter));
+        if (settings.fixedSurface >= 0)
+            suffix += QString("_surface-%1").arg(settings.fixedSurface);
+        outputPath = QDir(base).absoluteFilePath(dataset + suffix);
     }
     settings.outputDir = QDir(outputPath);
     if (!settings.outputDir.mkpath("."))
@@ -360,10 +521,14 @@ int main(int argc, char* argv[])
     }
 
     printf("Writing to %s\n", qPrintable(QDir::toNativeSeparators(settings.outputDir.absolutePath())));
+    const QString surfaceMode = settings.fixedSurface >= 0
+        ? QString("fixed at %1").arg(settings.fixedSurface)
+        : (settings.useSurfaceFinding ? (settings.surface3D ? "3d" : "2d") : "off");
     printf("Settings: depth=%d offset=%d second_angle=%s surface_finding=%s artifact=%s\n",
            settings.depth, settings.offset, settings.secondAngle ? "yes" : "no",
-           settings.useSurfaceFinding ? (settings.surface3D ? "3d" : "2d") : "off",
-           settings.artifact ? "yes" : "no");
+           qPrintable(surfaceMode),
+           settings.artifact ? QString("yes (jitter %1)").arg(JitterModeName(settings.jitter)).toLatin1().constData()
+                             : "no");
 
     int failures = 0;
     for (int index = 0; index < inputs.size(); ++index)

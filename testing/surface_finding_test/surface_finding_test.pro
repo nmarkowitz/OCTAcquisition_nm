@@ -1,6 +1,7 @@
 # Console harness that runs the application's surface finding (src/SurfaceFind2.cpp) and map
 # generation (src/MapProcessor.cpp) on recorded *_processed.nii volumes, or with --artifact on
-# volumes rebuilt from *_spectral.nii (ArtifactReconstruction.cpp).
+# volumes rebuilt from *_spectral.nii (ArtifactReconstruction.cpp, with --jitter live using the
+# application's src/AlineJitterCorrection.cpp).
 # Build with build_and_run.bat or from a Qt 5.15.2 MSVC 64-bit developer shell:
 #   qmake surface_finding_test.pro && nmake release
 
@@ -25,12 +26,14 @@ DEFINES += TESTING_DIR=\\\"$$clean_path($$PWD/..)\\\"
 # Compile the application sources directly so the test exercises the code in src/.
 SOURCES += surface_finding_test.cpp \
     ArtifactReconstruction.cpp \
+    $$SRC_DIR/AlineJitterCorrection.cpp \
     $$SRC_DIR/MapProcessor.cpp \
     $$SRC_DIR/SurfaceFind2.cpp \
     $$SRC_DIR/SurfaceFind3.cpp \
     $$SRC_DIR/NiftiWriter.cpp
 
 HEADERS += ArtifactReconstruction.h \
+    $$SRC_DIR/AlineJitterCorrection.h \
     $$SRC_DIR/MapProcessor.h \
     $$SRC_DIR/SurfaceFind2.h \
     $$SRC_DIR/SurfaceFind3.h \

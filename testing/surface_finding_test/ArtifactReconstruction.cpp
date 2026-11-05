@@ -4,6 +4,7 @@
 
 #include "ArtifactReconstruction.h"
 
+#include <QElapsedTimer>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -13,6 +14,7 @@
 #include <cmath>
 #include <numeric>
 
+#include "AlineJitterCorrection.h"
 #include "fftw3.h"
 
 namespace
@@ -145,6 +147,47 @@ std::vector<int> FindShifts(const short* spectral, int nSamples, int nX, int nFr
 
 } // namespace
 
+std::vector<int> FindArtifactShifts(const short* spectral, int nSamples, int nX, int nFrames)
+{
+    // Two passes, the second against the template of the realigned spectra.
+    std::vector<int> shifts((size_t)nFrames * nX, 0);
+    std::vector<double> templateCo, templateCross;
+    Template(spectral, nSamples, nX, nFrames, shifts, &templateCo, &templateCross);
+    shifts = FindShifts(spectral, nSamples, nX, nFrames, templateCo, templateCross);
+    Template(spectral, nSamples, nX, nFrames, shifts, &templateCo, &templateCross);
+    shifts = FindShifts(spectral, nSamples, nX, nFrames, templateCo, templateCross);
+    return shifts;
+}
+
+std::vector<int> FindLiveShifts(const short* spectral, int nSamples, int nX, int nFrames,
+                                double* msPerBscan)
+{
+    std::vector<int> shifts((size_t)nFrames * nX, 0);
+    double totalNs = 0;
+#pragma omp parallel reduction(+ : totalNs)
+    {
+        // One corrector per thread, like one per DataProcessor in the application.
+        AlineJitterCorrection corrector;
+        std::vector<float> bscan((size_t)2 * nX * nSamples);
+#pragma omp for schedule(static)
+        for (int y = 0; y < nFrames; y++)
+        {
+            // The application corrects its float copy of the B-scan (Bscan_Orig) in place.
+            const short* in = Aline(spectral, nSamples, nX, y, 0);
+            std::copy(in, in + bscan.size(), bscan.begin());
+            QElapsedTimer timer;
+            timer.start();
+            corrector.Apply(bscan.data(), nSamples, nX, true);
+            totalNs += (double)timer.nsecsElapsed();
+            const std::vector<int>& found = corrector.Shifts();
+            std::copy(found.begin(), found.end(), shifts.begin() + (size_t)y * nX);
+        }
+    }
+    if (msPerBscan)
+        *msPerBscan = nFrames > 0 ? totalNs / 1e6 / nFrames : 0;
+    return shifts;
+}
+
 bool ReadSpectralCalibration(const QString& jsonPath, SpectralCalibration* calibration,
                              QString* error)
 {
@@ -185,7 +228,8 @@ bool ReadSpectralCalibration(const QString& jsonPath, SpectralCalibration* calib
 
 bool ReconstructArtifactCorrected(const short* spectral, int nSamples, int nX, int nFrames,
                                   int nDepth, const SpectralCalibration& calibration,
-                                  std::vector<float>* volume, QString* error)
+                                  const std::vector<int>& shifts, std::vector<float>* volume,
+                                  QString* error)
 {
     const int n = nSamples;
     if (calibration.nonuniformPhase.size() != n || calibration.uniformPhase.size() != n ||
@@ -202,6 +246,12 @@ bool ReconstructArtifactCorrected(const short* spectral, int nSamples, int nX, i
     if (nDepth > n)
     {
         *error = QString("depth %1 exceeds the %2 spectral samples").arg(nDepth).arg(n);
+        return false;
+    }
+    if (shifts.size() != (size_t)nFrames * nX)
+    {
+        *error = QString("%1 A-line shifts given for %2 A-line positions")
+                     .arg(shifts.size()).arg((qlonglong)nFrames * nX);
         return false;
     }
 
@@ -225,13 +275,7 @@ bool ReconstructArtifactCorrected(const short* spectral, int nSamples, int nX, i
         weight[i] = (k - kSorted[left[i]]) / (kSorted[left[i] + 1] - kSorted[left[i]]);
     }
 
-    // 2. A-line jitter: two passes, the second against the template of the realigned spectra.
-    std::vector<int> shifts((size_t)nFrames * nX, 0);
-    std::vector<double> templateCo, templateCross;
-    Template(spectral, n, nX, nFrames, shifts, &templateCo, &templateCross);
-    shifts = FindShifts(spectral, n, nX, nFrames, templateCo, templateCross);
-    Template(spectral, n, nX, nFrames, shifts, &templateCo, &templateCross);
-    shifts = FindShifts(spectral, n, nX, nFrames, templateCo, templateCross);
+    // 2. A-line jitter: `shifts` comes from the caller (whole tile, live per B-scan, or none).
 
     // 3. Background: each realigned A-line position's mean spectrum over all B-scans.
     std::vector<double> background((size_t)2 * nX * n, 0.0);
