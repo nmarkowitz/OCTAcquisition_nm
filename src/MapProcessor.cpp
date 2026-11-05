@@ -269,6 +269,14 @@ void MapProcessor::Release()
     m_listMIP.clear();
 }
 
+void MapProcessor::SetSurface(const float* surface)
+{
+    // ProcessFrame() then skips detection, as it does once SurfaceFind3D has run for the tile.
+    delete[] m_dataSurface3D;
+    m_dataSurface3D = new float[m_nX * m_nFrames];
+    memcpy(m_dataSurface3D, surface, sizeof(float) * m_nX * m_nFrames);
+}
+
 /// Copies one processed frame into worker-owned storage and queues its calculation.
 /// @param nframe Zero-based Y/frame index in the current volume.
 /// @param data Non-owning input containing exactly `m_nDataSize` floats; valid only for this call.

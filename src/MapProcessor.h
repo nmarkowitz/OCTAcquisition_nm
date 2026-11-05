@@ -55,6 +55,9 @@ public:
     void Release();
     void FillFrame(int nframe, const float* data);
     void SetFocusSettings(const QVariantMap& map, float* focus_data);
+    /// Uses `surface` (one depth index per X and frame, [frame * nx + x]) instead of detecting
+    /// the surface. Call after Allocate(), with m_bUseSurfaceFinding and m_bSurfaceFinding3D set.
+    void SetSurface(const float* surface);
 
 signals:
     void FrameDataReady(int nframe);
