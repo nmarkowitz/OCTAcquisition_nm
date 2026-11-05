@@ -232,7 +232,7 @@ The continuous per-tile handshake is now implemented in the live source and `Mai
 - `MainWindow` waits for both independent completion paths: the source must emit `Stopped()` and every enabled recorder must close. The second event calls `TryRearmExternalTtlRecording()`, which starts a fresh `OnRecord(false)` run for the next request.
 - `OnDataSourceMaxFrameReached()` does not issue the generic 3D stop during an external-TTL session; the source's averaging-aware `tileFrameTarget` remains authoritative.
 - Manual Stop and errors call `CancelExternalVolume()`, cancel any pending rearm, and leave the response LOW.
-- Rearm also waits until the previous tile is fully saved: every recorder session has reported `OutputSettled` (file published, handed to compression, or empty), the gzip worker has no unfinished job, and no `MapProcessor` is still writing en-face maps. Until then the response stays LOW and the next request is not serviced. If saving takes longer than 120 s, the session ends with an error instead of scanning the next tile. A tile that received no frames shows a warning, because its number and tile position are skipped.
+- Rearm also waits until the previous tile's files are closed: every recorder session has reported `OutputSettled` (file published, handed to compression, or empty). Gzip compression and en-face maps (`MapProcessor`, including 3D surface finding) keep running in the background while the stage moves and the next tile scans, up to 3 tiles behind (`TileSavesPending()`: at most 3 map processors and 6 compression jobs). A larger backlog holds the rearm until it drains. Until then the response stays LOW and the next request is not serviced. If the backlog does not drain within 120 s, the session ends with an error instead of scanning the next tile. Close the application only after the last tile's maps are written. A tile that received no frames shows a warning, because its number and tile position are skipped.
 - If **Stop recording after N volumes** is unchecked, `m_nVolumesToSave == -1` means unlimited tiles. If it is checked, the counter is decremented after each saved tile and the session ends at zero.
 
 ### Implemented architecture: one source run and one file per tile
@@ -275,7 +275,7 @@ Current implementation map:
 | `m_bExternalTtlCompletionRequested` | `MainWindow` member | Recorder half of the barrier and duplicate-recorder callback guard. |
 | `m_bExternalTtlRearmPending` | `MainWindow` member | Prevents more than one queued `OnRecord(false)` call. |
 | `IsExternalTtlRecording()` | `MainWindow` helper | Requires 3D mode, `SweptSourceDigitizer`, and the External trigger checkbox. |
-| `TryRearmExternalTtlRecording()` | `MainWindow` helper | Rearms only after source stop, recorder completion, successful reset, no error, and the previous tile's saves finishing (`TileSavesPending()`). |
+| `TryRearmExternalTtlRecording()` | `MainWindow` helper | Rearms only after source stop, recorder completion, successful reset, no error, the previous tile's files closed and a background saving backlog of at most 3 tiles (`TileSavesPending()`). |
 | `m_nVolumesToSave` | Existing `MainWindow` member | Positive values are the remaining finite tile count; `-1` is unlimited. |
 
 The sections below preserve alternative design ideas considered before the implementation. They are useful for understanding failure modes, but their suggested symbol names are **not** the current code. Use the implementation map above when setting breakpoints.
