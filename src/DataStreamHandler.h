@@ -14,6 +14,9 @@
 // Serialize ring mutations performed from acquisition and processing callbacks.
 #include <QMutex>
 #include <QElapsedTimer>
+// Coalesce live-display notifications and hand the newest frame to the GUI thread.
+#include <QAtomicInt>
+#include <QVector>
 
 /// Copies source frames into bounded rings and dispatches processing/display work.
 ///
@@ -34,6 +37,14 @@ public:
     /// @param buffer_out Destination large enough for the configured processed frame.
     void ReadNewestProcessedData(char* buffer_out);
 
+    /// Copies the newest frame chosen for live display and re-arms `DisplayFrameAvailable()`.
+    /// Safe to call from the GUI thread; the copy is made under the ring mutex, so the slot
+    /// cannot be recycled while it is read.
+    /// @param out Resized to the frame's float count and filled with the frame.
+    /// @param frame_number Receives the frame's number.
+    /// @return False when no frame is waiting (none yet, or the rings were reset).
+    bool TakeDisplayFrame(QVector<float>& out, int* frame_number);
+
     /// Returns the frame number most recently accepted from the active source.
     int GetCurrentSourceFrame()
     {
@@ -45,8 +56,10 @@ signals:
     void ProcessingRequested(const qint16* ptr, int nsize, int frame_number, qlonglong scanId);
     /// Publishes an owned processed frame to recorders and other consumers.
     void ProcessedDataReady(const float* buffer, int nsize, int frame_number, qlonglong scanId, bool second_angle);
-    /// Publishes only the newest processed frame for live display.
-    void DisplayDataReady(const float* buffer, int nsize, int frame_number);
+    /// A new frame is ready for live display; fetch it with `TakeDisplayFrame()`. Not emitted
+    /// again until it is taken, so at most one notification is ever queued and the view always
+    /// draws the newest frame instead of working through a backlog of old ones.
+    void DisplayFrameAvailable();
     /// Pairs the corresponding raw and processed tail segments for 1D/2D plotting.
     void OneDDataReady(const qint16* rawdata, const float* data, int nSize, int frame_number);
     /// Publishes a copied raw frame whose lifetime is owned by this handler's source ring.
@@ -80,6 +93,10 @@ private:
     int   m_nSourceFrame; // Highest source frame number accepted during the current run.
     int   m_nProcessedFrame; // Highest processed frame number published to display.
     QElapsedTimer m_displayTimer; // Time since the last frame was sent to the live display.
+    const float* m_displayFrame = nullptr; // Ring slot of the newest display frame (guarded by m_mutex).
+    int   m_displayFrameSize = 0; // Float count of m_displayFrame.
+    int   m_displayFrameNumber = -1; // Frame number of m_displayFrame.
+    QAtomicInt m_displayPending; // 1 while a DisplayFrameAvailable() notification is not yet taken.
     int   m_nFrameTarget; // Optional explicit input-frame limit; zero disables the limit.
 
     QList<qint16*> m_bufferSource; // Owns copied raw signed-16-bit frames in arrival order.

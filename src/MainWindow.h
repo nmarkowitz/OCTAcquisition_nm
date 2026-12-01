@@ -16,6 +16,7 @@
 #include <QString>
 #include <QVariantList>
 #include <QVariantMap>
+#include <QVector>
 // Declare processing-related data types used by MainWindow connections.
 #include "DataProcessor.h"
 #include "RecordingFileNamer.h"
@@ -131,6 +132,7 @@ public slots:
 
 protected slots:
     void OnIdle(); // Performs periodic work while the GUI is otherwise idle.
+    void OnDisplayFrameAvailable(); // Draws the newest processed frame in the 2D view.
     void OnSettingChanged(const QString& name = ""); // Rebuilds dependent state after a setting edit.
     void Update3DControls(); // Enables/disables controls according to the active scan mode.
     void OnSliceNumberChanged(int nSlice); // Requests display of a newly selected volume slice.
@@ -207,6 +209,9 @@ private:
     bool m_bScanning; // True between scan startup and source stop completion.
     bool m_bRecording; // True while recorder orchestration accepts/saves a session.
     bool m_bShow1DView; // Cached visibility selection for the 1D plot.
+    bool m_bDisplayToView = true; // True when the scan mode routes processed frames to widgetView.
+    QVector<float> m_displayFrame; // GUI-owned copy of the frame being drawn.
+    QElapsedTimer m_displayGapTimer; // Time since the last live frame was drawn (stall diagnostics).
 
     int                 m_nVolumesToSave; // Remaining finite tiles; negative means unlimited.
     OCTClient* m_client; // Owned remote command/control client.

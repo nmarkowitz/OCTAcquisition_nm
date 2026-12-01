@@ -154,7 +154,9 @@ MainWindow::MainWindow(QWidget *parent) :
     m_dataHandler = new DataStreamHandler;
     m_dataHandler->moveToThread(&m_threadDataHandler);
     m_threadDataHandler.start();
-    connect(m_dataHandler, SIGNAL(DisplayDataReady(const float*,int,int)), ui->widgetView, SLOT(OnDataReady(const float*,int,int)),
+    // Always connected, so every notification is taken and re-armed; OnScanMode() only decides
+    // whether the frame is drawn.
+    connect(m_dataHandler, SIGNAL(DisplayFrameAvailable()), this, SLOT(OnDisplayFrameAvailable()),
             Qt::ConnectionType(Qt::UniqueConnection | Qt::QueuedConnection));
 
     // Create the image-processing coordinator on a high-priority worker thread.
@@ -524,7 +526,10 @@ void MainWindow::OnIdle()
 
     ui->checkBoxNoPreview->setEnabled(!m_bScanning);
     if (!m_bScanning)
+    {
         ui->widgetView->setProperty("IsRecording", false);
+        m_displayGapTimer.invalidate(); // The next scan's first frame is not a stall.
+    }
 
     if (!ui->mainToolBar->isVisible())
         ui->mainToolBar->show();
@@ -572,13 +577,33 @@ void MainWindow::OnScanMode(QAction *act)
     // Remove both display routes before adding exactly the one needed by this mode.
     disconnect(m_dataHandler, SIGNAL(OneDDataReady(const qint16*,const float*,int,int)),
             ui->widget1DView, SLOT(SetData(const qint16*,const float*,int,int)));
-    disconnect(m_dataHandler, SIGNAL(DisplayDataReady(const float*,int,int)), ui->widgetView, SLOT(OnDataReady(const float*,int,int)));
-    if (mode == Global::Mode1D || (mode == Global::Mode2D && m_bShow1DView))
+    m_bDisplayToView = !(mode == Global::Mode1D || (mode == Global::Mode2D && m_bShow1DView));
+    if (!m_bDisplayToView)
         connect(m_dataHandler, SIGNAL(OneDDataReady(const qint16*,const float*,int,int)),
                     ui->widget1DView, SLOT(SetData(const qint16*,const float*,int,int)), Qt::ConnectionType(Qt::UniqueConnection | Qt::QueuedConnection));
-    else
-        connect(m_dataHandler, SIGNAL(DisplayDataReady(const float*,int,int)), ui->widgetView, SLOT(OnDataReady(const float*,int,int)),
-                Qt::ConnectionType(Qt::UniqueConnection | Qt::QueuedConnection));
+}
+
+/// Takes the newest processed frame from the stream handler and draws it in the 2D view.
+/// The handler sends at most one notification until the frame is taken, so if drawing falls
+/// behind, frames in between are skipped rather than queued and the view never shows old frames.
+void MainWindow::OnDisplayFrameAvailable()
+{
+    int frameNumber = -1;
+    // Always take the frame, even when not drawing it, so the next notification is re-armed.
+    if (!m_dataHandler->TakeDisplayFrame(m_displayFrame, &frameNumber) || !m_bDisplayToView)
+        return;
+
+    // Stall diagnostics. A long gap with a small lag means the GUI thread was held off; a long gap
+    // with a jump in lag means processing itself paused. Frames normally arrive every ~33 ms.
+    const qint64 gapMs = m_displayGapTimer.isValid() ? m_displayGapTimer.restart() : -1;
+    if (!m_displayGapTimer.isValid())
+        m_displayGapTimer.start();
+    const int lag = m_dataHandler->GetCurrentSourceFrame() - frameNumber; // Source frames not yet shown.
+    if (m_bScanning && gapMs > 50)
+        qDebug() << "display gap" << gapMs << "ms, frame" << frameNumber << "lag" << lag << "frames";
+
+    // The render itself happens later in RenderView::paintEvent, which logs slow paints.
+    ui->widgetView->OnDataReady(m_displayFrame.constData(), m_displayFrame.size(), frameNumber);
 }
 
 /// Changes the displayed orthogonal plane and updates its valid slice range.

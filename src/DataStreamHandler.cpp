@@ -82,6 +82,9 @@ void DataStreamHandler::SetDataInfo(const QVariantMap& info)
 /// Deletes every raw and processed array and leaves both rings empty.
 void DataStreamHandler::ReleaseAllBuffers()
 {
+    // Reset() can run on the GUI thread (Start()) while the GUI may also be taking a display frame.
+    QMutexLocker ml(&m_mutex);
+    m_displayFrame = nullptr; // Its ring slot is deleted below.
     // Delete each raw frame allocation retained in arrival order.
     for (int i = 0; i < m_bufferSource.size(); i++)
         delete[] m_bufferSource[i];
@@ -222,8 +225,16 @@ void DataStreamHandler::OnFrameProcessed(const float* ptr, int nsize, int frame_
             return;
         m_displayTimer.restart();
 
-        // Send the newest ring allocation to the live image display.
-        emit DisplayDataReady(m_bufferProcessed.last(), nsize, frame_number);
+        // Record the newest ring allocation for the live display. Notify only when the GUI has
+        // taken the previous frame; if it is still busy, it will draw this newer one instead.
+        {
+            QMutexLocker ml(&m_mutex);
+            m_displayFrame = m_bufferProcessed.last();
+            m_displayFrameSize = nsize;
+            m_displayFrameNumber = frame_number;
+        }
+        if (m_displayPending.testAndSetOrdered(0, 1))
+            emit DisplayFrameAvailable();
 
         // For 1D/2D modes, align the latest displayed processed segment with its original raw data.
         if (!m_bStopped && (Global::ptr()->GetScanMode() == Global::Mode1D || Global::ptr()->GetScanMode() == Global::Mode2D))
@@ -311,6 +322,20 @@ void DataStreamHandler::OnFrameProcessed(const float* ptr, int nsize, int frame_
     }
 }
 */
+
+bool DataStreamHandler::TakeDisplayFrame(QVector<float>& out, int* frame_number)
+{
+    QMutexLocker ml(&m_mutex);
+    // Re-arm first: a frame recorded after this point sends a fresh notification.
+    m_displayPending.storeRelease(0);
+    if (!m_displayFrame)
+        return false;
+    out.resize(m_displayFrameSize);
+    memcpy(out.data(), m_displayFrame, sizeof(float) * m_displayFrameSize);
+    *frame_number = m_displayFrameNumber;
+    m_displayFrame = nullptr; // Each frame is drawn once.
+    return true;
+}
 
 /// Copies the newest processed frame into memory owned by the caller.
 /// @param buffer_out Writable destination with room for `m_nProcessedDataLength` floats.
