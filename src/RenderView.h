@@ -10,7 +10,7 @@ class vtkImageActor;
 class vtkImageData;
 class vtkImageReslice;
 class vtkImageMapToColors;
-class vtkColorTransferFunction;
+class vtkLookupTable;
 class Interactor;
 
 class RenderView : public QVTKWidget
@@ -60,7 +60,7 @@ private:
     vtkSmartPointer<vtkImageActor>  m_imageActor2DOverlay;
     vtkSmartPointer<vtkImageData>   m_imageData2DOverlay;
     vtkSmartPointer<vtkImageMapToColors>  m_colormapOverlay;
-    vtkSmartPointer<vtkColorTransferFunction>   m_lut;
+    vtkSmartPointer<vtkLookupTable>   m_lut; // Gray window/level table for the B-scan.
     int     m_nXSize;
     int     m_nYSize;
     int     m_nZSize;

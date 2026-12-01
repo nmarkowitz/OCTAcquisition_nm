@@ -15,6 +15,7 @@
 #include <vtkColorTransferFunction.h>
 #include "Global.h"
 #include <QDebug>
+#include <QElapsedTimer>
 #include <vtkBorderRepresentation.h>
 #include <vtkProperty2D.h>
 #include <vtkPropPicker.h>
@@ -42,11 +43,21 @@ RenderView::RenderView(QWidget *parent) :
     m_imageActor2D = vtkSmartPointer<vtkImageActor>::New();
     m_imageData2D = vtkSmartPointer<vtkImageData>::New();
     m_colormap = vtkSmartPointer<vtkImageMapToColors>::New();
-    vtkSmartPointer<vtkColorTransferFunction> colormap = vtkSmartPointer<vtkColorTransferFunction>::New();
+    // A 256-entry gray lookup table maps each float pixel with one index calculation, much faster
+    // than a vtkColorTransferFunction. Values outside the window range clamp to black or white.
+    // The surface/focus overlay below keeps its own RGBA colormap.
+    vtkSmartPointer<vtkLookupTable> colormap = vtkSmartPointer<vtkLookupTable>::New();
+    colormap->SetNumberOfTableValues(256);
+    colormap->SetHueRange(0, 0);
+    colormap->SetSaturationRange(0, 0);
+    colormap->SetValueRange(0, 1);
+    colormap->SetRampToLinear(); // The default S-curve ramp would change the image contrast.
+    colormap->SetTableRange(0, 1);
+    colormap->Build();
     m_colormap->SetLookupTable( colormap );
     m_colormap->SetInput(m_imageData2D );
-    m_colormap->SetOutputFormatToRGBA();
-    m_colormap->PassAlphaToOutputOn();
+    // One gray byte per pixel instead of RGBA: a quarter of the data to write and upload.
+    m_colormap->SetOutputFormatToLuminance();
     m_imageActor2D->SetInput(m_colormap->GetOutput());
     m_imageActor2D->VisibilityOff();
     m_imageActor2D->InterpolateOff();
@@ -376,16 +387,21 @@ void RenderView::Reset()
 
 void RenderView::paintEvent(QPaintEvent *e)
 {
+    // Stall diagnostics: the colormap, texture upload and render all happen here.
+    QElapsedTimer timer;
+    timer.start();
     QVTKWidget::paintEvent(e);
+    const qint64 paintMs = timer.elapsed();
+    if (paintMs > 20)
+        qDebug() << "render paint took" << paintMs << "ms, frame" << m_nFrameNumber;
 //    qDebug() << "painted frame: " << m_nFrameNumber;
 }
 
 void RenderView::SetImageWindowRange(double dMin, double dMax, bool bSendSignal)
 {
-    m_lut->RemoveAllPoints();
-    m_lut->AddRGBPoint(dMin, 0, 0, 0);
-    m_lut->AddRGBPoint(dMax, 1, 1, 1);
-    m_lut->Build();
+    // Only the range changes; the gray table itself stays built. vtkLookupTable rejects an empty
+    // or reversed range, so keep max just above min (the old transfer function inverted instead).
+    m_lut->SetTableRange(dMin, dMax > dMin ? dMax : dMin + 1e-6);
     update();
     m_dWindowRange[0] = dMin;
     m_dWindowRange[1] = dMax;
