@@ -1,0 +1,598 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OCTAcquisition Code Map</title>
+<style>
+:root {
+  --bg: #f7f7f5; --panel: #ffffff; --panel2: #f0f0ec; --text: #1d1d1b; --muted: #6b6b66;
+  --line: #deded8; --accent: #2b5fb4; --accent-soft: #e5edf9;
+  --call: #2b5fb4; --emit: #b4502b; --slot: #7a3fb0; --conn: #2a8a5b; --lib: #8a8a84;
+  --ret: #8a6d1f; --block-if: #c9d6ec; --block-loop: #d7ccec; --block-sw: #ecdcc6; --block-else: #e3e3dd;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", Menlo, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #161615; --panel: #1f1f1d; --panel2: #262624; --text: #e8e8e3; --muted: #9a9a93;
+    --line: #34342f; --accent: #7aa7f0; --accent-soft: #23314a;
+    --call: #7aa7f0; --emit: #f0946a; --slot: #c39af0; --conn: #6fd0a0; --lib: #85857e;
+    --ret: #d9b75a; --block-if: #2f4062; --block-loop: #43345f; --block-sw: #5a4630; --block-else: #3a3a35;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #161615; --panel: #1f1f1d; --panel2: #262624; --text: #e8e8e3; --muted: #9a9a93;
+  --line: #34342f; --accent: #7aa7f0; --accent-soft: #23314a;
+  --call: #7aa7f0; --emit: #f0946a; --slot: #c39af0; --conn: #6fd0a0; --lib: #85857e;
+  --ret: #d9b75a; --block-if: #2f4062; --block-loop: #43345f; --block-sw: #5a4630; --block-else: #3a3a35;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--text); font: 14px/1.45 var(--sans); }
+a { color: var(--accent); text-decoration: none; cursor: pointer; }
+a:hover { text-decoration: underline; }
+code, .mono { font-family: var(--mono); font-size: 12.5px; }
+header {
+  display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+  padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line);
+  position: sticky; top: 0; z-index: 5;
+}
+header h1 { font-size: 16px; margin: 0 8px 0 0; white-space: nowrap; }
+header h1 a { color: var(--text); }
+#search { flex: 1 1 260px; min-width: 180px; max-width: 520px; padding: 6px 10px; border: 1px solid var(--line);
+  border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
+.toggles { display: flex; gap: 12px; flex-wrap: wrap; color: var(--muted); font-size: 13px; }
+.toggles label { display: flex; gap: 4px; align-items: center; cursor: pointer; white-space: nowrap; }
+#results { position: absolute; top: 46px; left: 16px; right: 16px; max-width: 640px; max-height: 60vh; overflow: auto;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.18);
+  display: none; z-index: 10; }
+#results div { padding: 6px 10px; cursor: pointer; display: flex; gap: 8px; align-items: baseline; }
+#results div.sel, #results div:hover { background: var(--accent-soft); }
+.layout { display: flex; height: calc(100% - 53px); }
+nav { width: 320px; flex: none; overflow: auto; background: var(--panel); border-right: 1px solid var(--line); }
+.tabs { display: flex; position: sticky; top: 0; background: var(--panel); border-bottom: 1px solid var(--line); z-index: 2; }
+.tabs button { flex: 1; padding: 8px; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer;
+  border-bottom: 2px solid transparent; }
+.tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
+#navfilter { width: calc(100% - 16px); margin: 8px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--bg); color: var(--text); font: inherit; }
+.tree details { margin: 0; }
+.tree summary { list-style: none; cursor: pointer; padding: 3px 10px; display: flex; gap: 6px; align-items: baseline; }
+.tree summary::-webkit-details-marker { display: none; }
+.tree summary::before { content: "▸"; color: var(--muted); width: 10px; flex: none; }
+.tree details[open] > summary::before { content: "▾"; }
+.tree .leaf { padding: 2px 10px 2px 34px; display: flex; gap: 6px; align-items: baseline; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tree .grp { padding: 4px 10px 2px 26px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+.tree .leaf.cur, .tree summary.cur { background: var(--accent-soft); }
+main { flex: 1; overflow: auto; padding: 18px 24px 80px; min-width: 0; }
+h2 { font-size: 20px; margin: 0 0 6px; word-break: break-word; }
+h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 22px 0 8px; }
+.sig { font-family: var(--mono); font-size: 13px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+  padding: 8px 12px; overflow-x: auto; white-space: pre-wrap; word-break: break-word; }
+.doc { white-space: pre-wrap; margin: 10px 0; max-width: 900px; }
+.meta { color: var(--muted); font-size: 13px; }
+.pill { display: inline-block; font: 600 10.5px/1 var(--sans); padding: 3px 6px; border-radius: 10px; letter-spacing: .02em;
+  border: 1px solid currentColor; white-space: nowrap; vertical-align: 1px; }
+.k-signal { color: var(--emit); } .k-slot { color: var(--slot); } .k-method, .k-function, .k-constructor, .k-destructor { color: var(--call); }
+.k-class, .k-struct { color: var(--conn); } .k-lambda { color: var(--muted); }
+table { border-collapse: collapse; width: 100%; max-width: 1100px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+th, td { text-align: left; padding: 5px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: 12px; color: var(--muted); font-weight: 600; background: var(--panel2); }
+td.mono { white-space: nowrap; }
+.member { padding: 6px 10px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.member:first-child { border-top-left-radius: 6px; border-top-right-radius: 6px; }
+.members { border: 1px solid var(--line); border-radius: 6px; max-width: 1100px; }
+.member .brief { color: var(--muted); font-size: 13px; margin-left: 22px; }
+/* flow */
+.flow { font-size: 13.5px; max-width: 1200px; }
+.row { display: flex; gap: 6px; align-items: baseline; padding: 2px 0; min-width: 0; }
+.row .caret { width: 14px; flex: none; color: var(--muted); cursor: pointer; user-select: none; text-align: center; }
+.row .caret.none { cursor: default; visibility: hidden; }
+.row .txt { min-width: 0; overflow-wrap: anywhere; }
+.row .args { color: var(--muted); font-family: var(--mono); font-size: 12px; }
+.row .ln { color: var(--muted); font-size: 11px; font-family: var(--mono); margin-left: 4px; }
+body.hide-ln .ln { display: none; }
+.kids { margin-left: 7px; padding-left: 12px; border-left: 1px dashed var(--line); }
+.t-call .pill { color: var(--call); } .t-new .pill { color: var(--call); }
+.t-emit .pill { color: var(--emit); } .t-listener .pill { color: var(--slot); }
+.t-connect .pill, .t-disconnect .pill { color: var(--conn); } .t-invoke .pill, .t-timer .pill { color: var(--slot); }
+.t-lambda .pill { color: var(--muted); } .t-ext, .t-ext a { color: var(--lib); } .t-ext .pill { color: var(--lib); }
+.t-return { color: var(--ret); } .t-return .pill { color: var(--ret); }
+.t-disconnect { opacity: .75; }
+body.hide-lib .t-ext, body.hide-lib .only-lib { display: none; }
+body.hide-ret .t-return, body.hide-ret .only-ret { display: none; }
+.blk { margin: 3px 0 3px 2px; border-left: 3px solid var(--block-if); padding-left: 10px; }
+.blk.k-loop { border-left-color: var(--block-loop); } .blk.k-switch, .blk.k-case { border-left-color: var(--block-sw); }
+.blk.k-else { border-left-color: var(--block-else); }
+.blk > .bh { font-family: var(--mono); font-size: 12px; color: var(--muted); cursor: pointer; padding: 1px 0; overflow-wrap: anywhere; }
+.blk > .bh::before { content: "▾ "; }
+.blk.closed > .bh::before { content: "▸ "; }
+.blk.closed > .bi { display: none; }
+.note { color: var(--muted); font-size: 12.5px; font-style: italic; padding: 2px 0; }
+.tag { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; margin-left: 4px; white-space: nowrap; }
+.tag.q { color: var(--slot); border-color: var(--slot); }
+.btns { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0 10px; }
+.btns button, .btns select { font: inherit; font-size: 12.5px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--panel); color: var(--text); cursor: pointer; }
+.legend { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0; }
+.empty { color: var(--muted); }
+.callers a { margin-right: 12px; white-space: nowrap; }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 2px 14px; font-size: 13px; }
+.kv > div:nth-child(odd) { color: var(--muted); }
+@media (max-width: 760px) {
+  .layout { flex-direction: column; height: auto; }
+  nav { width: 100%; max-height: 40vh; border-right: 0; border-bottom: 1px solid var(--line); }
+  main { padding: 14px 16px 60px; }
+}
+</style>
+</head>
+<body class="hide-lib">
+<header>
+  <h1><a href="#">OCTAcquisition code map</a></h1>
+  <input id="search" type="search" placeholder="Search classes, functions, signals…  ( / )" autocomplete="off">
+  <div class="toggles">
+    <label title="Calls into Qt, VTK, std and other libraries"><input type="checkbox" id="optLib"> Library calls</label>
+    <label title="return statements inside the flow"><input type="checkbox" id="optRet" checked> Returns</label>
+    <label title="Source line of each call"><input type="checkbox" id="optLn" checked> Line numbers</label>
+    <label><select id="optTheme"><option value="">Auto theme</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+  </div>
+  <div id="results"></div>
+</header>
+<div class="layout">
+  <nav>
+    <div class="tabs"><button data-tab="classes" class="on">Classes</button><button data-tab="files">Files</button><button data-tab="signals">Signals</button></div>
+    <input id="navfilter" type="search" placeholder="Filter list…">
+    <div id="tree" class="tree"></div>
+  </nav>
+  <main id="main"></main>
+</div>
+<script>
+const D = /*__CODE_MAP_DATA__*/null;
+const S = D.syms;
+const C = D.conns;
+const $ = (sel, el = document) => el.querySelector(sel);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const isClass = s => s && (s.kind === "class" || s.kind === "struct");
+
+// ---------------------------------------------------------------- indexes
+const callers = {}, triggeredBy = {}, listeners = {}, derived = {};
+function addCaller(target, from, t, line) { (callers[target] ||= []).push({from, t, line}); }
+function scan(owner, items) {
+  for (const it of items || []) {
+    if (it.t === "block") { scan(owner, it.items); continue; }
+    if (it.fn) addCaller(it.fn, owner, it.t, it.line);
+    if (it.lambda) addCaller(it.lambda, owner, "lambda", it.line);
+    if (it.conn != null) {
+      const c = C[it.conn];
+      if (c.slot.lambda) addCaller(c.slot.lambda, owner, "lambda", it.line);
+    }
+  }
+}
+for (const s of Object.values(S)) if (s.body) scan(s.id, s.body);
+const sigName = n => String(n || "").replace(/\(.*$/, "");
+const extKey = (cls, name) => "ext:" + cls + "::" + sigName(name);
+for (const c of C) {
+  if (c.kind !== "connect") continue;
+  const key = c.signal.fn || extKey(c.sender.cls, c.signal.name);
+  (listeners[key] ||= []).push(c);
+  const target = c.slot.fn || c.slot.lambda;
+  if (target) (triggeredBy[target] ||= []).push(c);
+}
+for (const s of Object.values(S)) if (isClass(s)) for (const b of s.bases) if (b.id) (derived[b.id] ||= []).push(s.id);
+// External signals of a class's bases count as its own (for example QTimer::timeout on a QTimer member).
+function listenersOf(fnOrKey) { return listeners[fnOrKey] || []; }
+
+// ---------------------------------------------------------------- naming
+function display(id) {
+  const s = S[id];
+  if (!s) return "?";
+  if (s.kind === "lambda") return "λ " + s.qual.replace(/::lambda@/, " lambda @");
+  return s.qual;
+}
+function link(id, text) { return id && S[id] ? `<a href="#${id}">${esc(text ?? display(id))}</a>` : esc(text ?? "?"); }
+function params(s, names = true) {
+  return s.params.map(p => esc(p.type) + (names && p.name ? " " + esc(p.name) : "") + (p.default ? " = " + esc(p.default) : "")).join(", ");
+}
+function signature(s) {
+  if (isClass(s)) return `${s.kind} ${esc(s.qual)}${s.bases.length ? " : " + s.bases.map(b => "public " + esc(b.name)).join(", ") : ""}`;
+  const pre = [s.static ? "static" : "", s.virtual ? "virtual" : ""].filter(Boolean).join(" ");
+  const ret = s.returns ? esc(s.returns) + " " : "";
+  return `${pre ? pre + " " : ""}${ret}${esc(s.qual)}(${params(s)})${s.const ? " const" : ""}${s.pure ? " = 0" : ""}`;
+}
+function kindPill(s) {
+  const k = s.role || s.kind;
+  return `<span class="pill k-${k}">${esc(k)}</span>`;
+}
+function brief(s) {
+  const d = (s && s.doc) || "";
+  const first = d.split(/\n\s*\n/)[0].replace(/\s+/g, " ").trim();
+  return first.length > 220 ? first.slice(0, 219) + "…" : first;
+}
+function connType(c) { return c.type && c.type !== "Auto" ? c.type : "Auto"; }
+function endpointLabel(ep, cls) {
+  if (ep.lambda) return link(ep.lambda, "lambda @ line " + (S[ep.lambda] ? S[ep.lambda].line : "?"));
+  if (ep.fn) return link(ep.fn, display(ep.fn));
+  return esc((cls ? cls + "::" : "") + (ep.name || "?"));
+}
+
+// ---------------------------------------------------------------- flow rendering
+function hasExpansion(it) {
+  switch (it.t) {
+    case "call": case "new": case "invoke": case "timer": {
+      const t = S[it.fn || it.lambda];
+      return !!t && (!!(t.body && t.body.length) || !!(t.overridden_by && t.overridden_by.length));
+    }
+    case "emit": return listenersOf(it.fn).length > 0;
+    case "lambda": return !!(S[it.fn] && S[it.fn].body && S[it.fn].body.length);
+    case "connect": { const c = C[it.conn]; const t = S[c.slot.fn || c.slot.lambda]; return !!t && !!(t.body && t.body.length); }
+    default: return false;
+  }
+}
+function lineTag(line) { return line ? `<span class="ln">:${line}</span>` : ""; }
+function rowHtml(it) {
+  const t = it.t;
+  if (t === "call" || t === "new") {
+    const s = S[it.fn];
+    const pill = t === "new" ? "new" : (s && s.role === "slot" ? "call slot" : "call");
+    const virt = s && s.virtual && s.overridden_by.length ? `<span class="tag" title="Virtual: the implementation depends on the object's class">virtual · ${s.overridden_by.length} override${s.overridden_by.length > 1 ? "s" : ""}</span>` : "";
+    return `<span class="pill">${pill}</span><span class="txt">${link(it.fn)}${virt}${it.text ? ` <span class="args">${esc(argsOf(it.text, s && s.name))}</span>` : ""}</span>`;
+  }
+  if (t === "emit") {
+    const n = listenersOf(it.fn).length;
+    return `<span class="pill">emit</span><span class="txt">${link(it.fn)} <span class="tag">${n} listener${n === 1 ? "" : "s"}</span></span>`;
+  }
+  if (t === "connect" || t === "disconnect") {
+    const c = C[it.conn];
+    return `<span class="pill">${t}</span><span class="txt">${esc(c.sender.expr)} · ${endpointLabel(c.signal, c.sender.cls)} → ${c.receiver.expr && c.receiver.expr !== "this" ? esc(c.receiver.expr) + " · " : ""}${endpointLabel(c.slot, c.receiver.cls)} <span class="tag${/Queued/.test(c.type) ? " q" : ""}">${esc(connType(c))}</span></span>`;
+  }
+  if (t === "invoke") {
+    return `<span class="pill">invoke</span><span class="txt">${it.fn ? link(it.fn) : esc((it.cls ? it.cls + "::" : "") + it.name)} <span class="tag${/Queued/.test(it.type) ? " q" : ""}">${esc(it.type)}</span></span>`;
+  }
+  if (t === "timer") {
+    const target = it.fn ? link(it.fn) : it.lambda ? link(it.lambda, "lambda") : esc(it.name);
+    return `<span class="pill">timer</span><span class="txt">after ${esc(it.delay)} ms → ${target} <span class="tag q">event loop</span></span>`;
+  }
+  if (t === "lambda") return `<span class="pill">λ</span><span class="txt">${link(it.fn, "lambda")} <span class="note">defined here; runs when invoked</span></span>`;
+  if (t === "return") {
+    const value = it.text.replace(/^return\b\s*/, "").replace(/;\s*$/, "");
+    return `<span class="pill">return</span><span class="txt mono">${esc(value)}</span>`;
+  }
+  if (t === "ext") return `<span class="pill">lib</span><span class="txt">${esc(it.name)}</span>`;
+  return esc(JSON.stringify(it));
+}
+function argsOf(text, name) {
+  // Arguments of this call, not of an earlier call in a chain such as a()->b(x).
+  const at = name ? text.lastIndexOf(name + "(") : -1;
+  const i = at >= 0 ? at + name.length : text.indexOf("(");
+  if (i < 0) return "";
+  const a = text.slice(i);
+  return a.length > 90 ? a.slice(0, 89) + "…" : a;
+}
+function onlyKinds(items, kinds) {
+  for (const it of items) {
+    if (it.t === "block") { if (!onlyKinds(it.items, kinds)) return false; }
+    else if (!kinds.includes(it.t)) return false;
+  }
+  return true;
+}
+function renderItems(el, items, stack, depth) {
+  for (const it of items || []) {
+    if (it.t === "block") {
+      const b = document.createElement("div");
+      b.className = "blk k-" + it.k + (onlyKinds(it.items, ["ext"]) ? " only-lib" : onlyKinds(it.items, ["ext", "return"]) ? " only-ret" : "");
+      b.innerHTML = `<div class="bh">${esc(it.label)}${lineTag(it.line)}</div><div class="bi"></div>`;
+      b.firstChild.onclick = () => b.classList.toggle("closed");
+      renderItems(b.lastChild, it.items, stack, depth);
+      el.appendChild(b);
+      continue;
+    }
+    const row = document.createElement("div");
+    row.className = "row t-" + it.t;
+    const can = hasExpansion(it);
+    row.innerHTML = `<span class="caret${can ? "" : " none"}">▸</span>${rowHtml(it)}${lineTag(it.line)}`;
+    el.appendChild(row);
+    if (can) {
+      const kids = document.createElement("div");
+      kids.className = "kids";
+      kids.hidden = true;
+      el.appendChild(kids);
+      const caret = row.firstChild;
+      caret.dataset.depth = depth;
+      caret.onclick = () => toggle(caret, kids, it, stack, depth);
+    }
+  }
+}
+function toggle(caret, kids, it, stack, depth) {
+  if (!kids.dataset.filled) { expandItem(kids, it, stack, depth + 1); kids.dataset.filled = "1"; }
+  kids.hidden = !kids.hidden;
+  caret.textContent = kids.hidden ? "▸" : "▾";
+}
+function expandFunction(el, id, stack, depth) {
+  const s = S[id];
+  if (!s) return;
+  if (stack.has(id)) { el.insertAdjacentHTML("beforeend", `<div class="note">↻ ${esc(display(id))} is already open above (recursion)</div>`); return; }
+  const next = new Set(stack); next.add(id);
+  const b = brief(s);
+  if (b) el.insertAdjacentHTML("beforeend", `<div class="note">${esc(b)}</div>`);
+  if (s.body && s.body.length) renderItems(el, s.body, next, depth);
+  else if (!s.overridden_by.length) el.insertAdjacentHTML("beforeend", `<div class="note">no body found${s.pure ? " (pure virtual)" : ""}</div>`);
+  if (s.overridden_by.length) {
+    el.insertAdjacentHTML("beforeend", `<div class="note">overridden by — the object's class decides which runs:</div>`);
+    renderItems(el, s.overridden_by.map(o => ({t: "call", fn: o})), next, depth);
+  }
+}
+function expandItem(el, it, stack, depth) {
+  switch (it.t) {
+    case "call": case "new": case "invoke": return expandFunction(el, it.fn, stack, depth);
+    case "timer": case "lambda": return expandFunction(el, it.fn || it.lambda, stack, depth);
+    case "connect": { const c = C[it.conn]; return expandFunction(el, c.slot.fn || c.slot.lambda, stack, depth); }
+    case "emit": return expandListeners(el, it.fn, stack, depth);
+    case "listener": return expandFunction(el, it.fn, stack, depth);
+  }
+}
+function expandListeners(el, sigId, stack, depth) {
+  for (const c of listenersOf(sigId)) {
+    const target = c.slot.fn || c.slot.lambda;
+    const row = document.createElement("div");
+    row.className = "row t-listener";
+    const relay = c.slot.is_signal && c.slot.fn;
+    const recv = c.receiver.cls ? esc(c.receiver.cls) + " " : "";
+    row.innerHTML = `<span class="caret${target ? "" : " none"}">▸</span><span class="pill">${relay ? "relay" : "→ slot"}</span><span class="txt">${endpointLabel(c.slot, c.receiver.cls)} <span class="tag${/Queued/.test(c.type) ? " q" : ""}" title="${/Queued/.test(c.type) ? "Runs later in the receiver's thread" : "Auto: direct if same thread, queued otherwise"}">${esc(connType(c))}</span> <span class="note">connected in ${link(c.where, display(c.where))}</span></span>${lineTag(c.line)}`;
+    el.appendChild(row);
+    if (target) {
+      const kids = document.createElement("div");
+      kids.className = "kids"; kids.hidden = true;
+      el.appendChild(kids);
+      const caret = row.firstChild;
+      caret.dataset.depth = depth;
+      const sub = relay ? {t: "emit", fn: c.slot.fn} : {t: "listener", fn: target};
+      caret.onclick = () => toggle(caret, kids, sub, stack, depth);
+    }
+  }
+}
+function expandAll(root, maxDepth) {
+  for (let pass = 0; pass < 40; pass++) {
+    const closed = [...root.querySelectorAll(".caret:not(.none)")].filter(c =>
+      c.textContent === "▸" && +c.dataset.depth < maxDepth && c.offsetParent !== null && !c.closest(".only-lib"));
+    if (!closed.length) break;
+    closed.forEach(c => c.click());
+  }
+}
+function collapseAll(root) { root.querySelectorAll(".caret:not(.none)").forEach(c => { if (c.textContent === "▾") c.click(); }); }
+function flowSection(el, items, id) {
+  const wrap = document.createElement("div");
+  wrap.innerHTML = `<div class="btns"><span class="meta">Expand nested calls:</span>
+    <select class="dsel"><option value="1">1 level</option><option value="2" selected>2 levels</option><option value="3">3 levels</option><option value="4">4 levels</option></select>
+    <button class="bexp">Expand</button><button class="bcol">Collapse</button></div><div class="flow"></div>`;
+  el.appendChild(wrap);
+  const flow = $(".flow", wrap);
+  renderItems(flow, items, new Set([id]), 0);
+  if (!items.length) flow.innerHTML = `<div class="empty">No calls, emits or returns in this body.</div>`;
+  $(".bexp", wrap).onclick = () => expandAll(flow, +$(".dsel", wrap).value);
+  $(".bcol", wrap).onclick = () => collapseAll(flow);
+}
+
+// ---------------------------------------------------------------- views
+const main = $("#main");
+function section(title, html) { return `<h3>${esc(title)}</h3>${html}`; }
+function loc(s) {
+  const parts = [];
+  if (s.file) parts.push(`declared <span class="mono">${esc(s.file)}:${s.line}</span>`);
+  if (s.def && (s.def.file !== s.file || s.def.line !== s.line)) parts.push(`defined <span class="mono">${esc(s.def.file)}:${s.def.line}</span>`);
+  return parts.join(" · ");
+}
+function viewFunction(s) {
+  const cls = s.class && S[s.class];
+  let h = `<div class="meta">${kindPill(s)} ${cls ? "in " + link(cls.id, cls.qual) : ""} ${s.access ? "· " + esc(s.access) : ""}</div>
+    <h2>${esc(s.kind === "lambda" ? display(s.id) : s.qual)}</h2><div class="sig">${signature(s)}</div>`;
+  if (s.doc) h += `<div class="doc">${esc(s.doc)}</div>`;
+  h += `<div class="meta">${loc(s)}</div>`;
+  if (s.kind === "lambda" && s.parent) h += `<div class="meta">defined in ${link(s.parent)}${s.capture ? ` · <span class="mono">${esc(s.capture)}</span>` : ""}</div>`;
+  if (s.params.length) {
+    h += section("Parameters", `<table><tr><th>Type</th><th>Name</th><th>Default</th><th>Description</th></tr>${s.params.map(p =>
+      `<tr><td class="mono">${esc(p.type)}</td><td class="mono">${esc(p.name)}</td><td class="mono">${esc(p.default)}</td><td>${esc(s.pdoc[p.name] || "")}</td></tr>`).join("")}</table>`);
+  }
+  if (s.returns && s.returns !== "void") h += section("Returns", `<div><span class="mono">${esc(s.returns)}</span>${s.rdoc ? " — " + esc(s.rdoc) : ""}</div>`);
+  if (s.overrides) h += section("Overrides", link(s.overrides));
+  if (s.overridden_by.length) h += section("Overridden by", s.overridden_by.map(o => link(o)).join(" · "));
+  const trig = triggeredBy[s.id] || [];
+  if (s.role === "signal") {
+    const ls = listenersOf(s.id);
+    h += section(`Listeners (${ls.length})`, ls.length ? `<table><tr><th>Slot</th><th>Connection</th><th>Connected in</th></tr>${ls.map(c =>
+      `<tr><td>${endpointLabel(c.slot, c.receiver.cls)}${c.slot.is_signal ? ' <span class="tag">relayed signal</span>' : ""}</td><td><span class="tag${/Queued/.test(c.type) ? " q" : ""}">${esc(connType(c))}</span></td><td>${link(c.where)}<span class="ln">:${c.line}</span></td></tr>`).join("")}</table>` : `<div class="empty">No connect() found for this signal.</div>`);
+    const em = (callers[s.id] || []).filter(c => c.t === "emit");
+    h += section(`Emitted by (${em.length})`, em.length ? `<div class="callers">${uniqueCallers(em)}</div>` : `<div class="empty">Not emitted in mapped code (it may be emitted by a base class or relayed by connect()).</div>`);
+  }
+  if (trig.length) {
+    h += section(`Triggered by signals (${trig.length})`, `<table><tr><th>Signal</th><th>Sender</th><th>Connection</th><th>Connected in</th></tr>${trig.map(c =>
+      `<tr><td>${endpointLabel(c.signal, c.sender.cls)}</td><td class="mono">${esc(c.sender.expr)}</td><td><span class="tag${/Queued/.test(c.type) ? " q" : ""}">${esc(connType(c))}</span></td><td>${link(c.where)}<span class="ln">:${c.line}</span></td></tr>`).join("")}</table>`);
+  }
+  const cl = (callers[s.id] || []).filter(c => c.t !== "emit");
+  if (s.role !== "signal") h += section(`Called by (${cl.length})`, cl.length ? `<div class="callers">${uniqueCallers(cl)}</div>` : `<div class="empty">No direct callers in mapped code${trig.length ? " (runs through the signals above)" : ""}.</div>`);
+  main.innerHTML = h;
+  if (s.role !== "signal") {
+    main.insertAdjacentHTML("beforeend", `<h3>Flow — in execution order</h3><div class="meta">Nested calls are listed after the arguments they use. Click ▸ to follow a call, a signal to its listeners, or a connection to its slot.</div>`);
+    if (s.body) flowSection(main, s.body, s.id);
+    else main.insertAdjacentHTML("beforeend", `<div class="empty">No body in the mapped sources${s.pure ? " (pure virtual)" : ""}.</div>`);
+  }
+}
+function uniqueCallers(list) {
+  const seen = new Map();
+  for (const c of list) { const k = c.from; if (!seen.has(k)) seen.set(k, []); seen.get(k).push(c.line); }
+  return [...seen].map(([from, lines]) => `${link(from)}<span class="ln">:${lines.join(",")}</span>`).join(" ");
+}
+function memberRow(id) {
+  const m = S[id];
+  const n = m.role === "signal" ? listenersOf(id).length : (triggeredBy[id] || []).length;
+  const extra = m.role === "signal" ? `<span class="tag">${n} listener${n === 1 ? "" : "s"}</span>` : n ? `<span class="tag">${n} signal${n === 1 ? "" : "s"}</span>` : "";
+  const b = brief(m);
+  return `<div class="member" data-id="${id}"><div class="row"><span class="caret${m.body && m.body.length ? "" : " none"}">▸</span>${kindPill(m)}
+    <span class="txt"><a href="#${id}">${esc(m.name)}</a><span class="args">(${params(m)})${m.returns && m.returns !== "void" ? " → " + esc(m.returns) : ""}</span>${extra}</span></div>
+    ${b ? `<div class="brief">${esc(b)}</div>` : ""}<div class="kids" hidden></div></div>`;
+}
+function viewClass(s) {
+  let h = `<div class="meta">${kindPill(s)} ${s.qobject ? '<span class="pill k-slot">QObject</span>' : ""}</div><h2>${esc(s.qual)}</h2><div class="sig">${signature(s)}</div>`;
+  if (s.doc) h += `<div class="doc">${esc(s.doc)}</div>`;
+  h += `<div class="meta">declared <span class="mono">${esc(s.file)}:${s.line}</span></div>`;
+  const bases = s.bases.map(b => b.id ? link(b.id, b.name) : esc(b.name));
+  if (bases.length) h += section("Inherits", bases.join(" · "));
+  if (derived[s.id]) h += section("Derived classes", derived[s.id].map(d => link(d)).join(" · "));
+  const groups = [["Signals", m => m.role === "signal"], ["Slots", m => m.role === "slot"],
+                  ["Constructors", m => m.kind === "constructor" || m.kind === "destructor"],
+                  ["Methods", m => !m.role && m.kind !== "constructor" && m.kind !== "destructor"]];
+  for (const [title, pred] of groups) {
+    const ids = s.members.filter(id => pred(S[id]));
+    if (ids.length) h += section(`${title} (${ids.length}) — declaration order`, `<div class="members">${ids.map(memberRow).join("")}</div>`);
+  }
+  if (s.fields.length) h += section(`Properties / member variables (${s.fields.length})`, `<table><tr><th>Type</th><th>Name</th><th>Access</th><th>Description</th></tr>${s.fields.map(f =>
+    `<tr><td class="mono">${f.static ? "static " : ""}${esc(f.type)}</td><td class="mono">${esc(f.name)}</td><td>${esc(f.access)}</td><td>${esc(f.doc)}</td></tr>`).join("")}</table>`);
+  if (s.enums.length) h += section("Enums", s.enums.map(e => `<div><span class="mono">${esc(e.name)}</span>: <span class="mono meta">${esc(e.values.join(", "))}</span></div>`).join(""));
+  const out = C.filter(c => c.kind === "connect" && c.signal.fn && S[c.signal.fn] && S[c.signal.fn].class === s.id);
+  const inc = C.filter(c => c.kind === "connect" && (c.slot.fn && S[c.slot.fn] && S[c.slot.fn].class === s.id));
+  if (out.length) h += section(`Its signals go to (${out.length})`, connTable(out));
+  if (inc.length) h += section(`Its slots are triggered by (${inc.length})`, connTable(inc));
+  main.innerHTML = h;
+  main.querySelectorAll(".member").forEach(el => {
+    const caret = $(".caret", el), kids = $(".kids", el);
+    if (caret.classList.contains("none")) return;
+    caret.onclick = () => {
+      if (!kids.dataset.filled) { flowSection(kids, S[el.dataset.id].body, el.dataset.id); kids.dataset.filled = "1"; }
+      kids.hidden = !kids.hidden; caret.textContent = kids.hidden ? "▸" : "▾";
+    };
+  });
+}
+function connTable(list) {
+  return `<table><tr><th>Signal</th><th>→ Slot</th><th>Connection</th><th>Connected in</th></tr>${list.map(c =>
+    `<tr><td>${endpointLabel(c.signal, c.sender.cls)} <span class="meta mono">${esc(c.sender.expr)}</span></td><td>${endpointLabel(c.slot, c.receiver.cls)}${c.slot.is_signal ? ' <span class="tag">relay</span>' : ""}</td><td><span class="tag${/Queued/.test(c.type) ? " q" : ""}">${esc(connType(c))}</span>${c.kind === "disconnect" ? ' <span class="tag">disconnect</span>' : ""}</td><td>${link(c.where)}<span class="ln">:${c.line}</span></td></tr>`).join("")}</table>`;
+}
+function viewSignals() {
+  const conns = C.filter(c => c.kind === "connect");
+  main.innerHTML = `<h2>All connections</h2><div class="meta">${conns.length} connect() calls and ${C.length - conns.length} disconnect() calls. Queued connections run later in the receiver's thread; Auto is direct within one thread and queued across threads.</div>
+    <div class="btns"><input id="cfilter" type="search" placeholder="Filter connections…" style="padding:4px 8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--text);font:inherit;min-width:260px"></div><div id="ctable"></div>`;
+  const draw = q => { const f = q.toLowerCase(); $("#ctable").innerHTML = connTable(C.filter(c => !f || JSON.stringify([c.sender, c.signal.name, c.receiver, c.slot.name, c.slot.fn && display(c.slot.fn), c.signal.fn && display(c.signal.fn), display(c.where)]).toLowerCase().includes(f))); };
+  $("#cfilter").oninput = e => draw(e.target.value);
+  draw("");
+}
+function viewHome() {
+  const fns = Object.values(S).filter(s => !isClass(s));
+  const cls = Object.values(S).filter(isClass);
+  const entry = fns.filter(s => s.name === "main" && !s.class).concat(fns.filter(s => s.kind === "constructor" && S[s.class] && S[s.class].name === "MainWindow"));
+  const diag = Object.entries(D.diagnostics || {});
+  main.innerHTML = `<h2>${esc(D.repo)} code map</h2>
+    <div class="meta">Generated ${esc(D.generated)} from ${D.sources.length} source files listed in src/OCT.pro · ${cls.length} classes · ${fns.length} functions · ${C.length} connections</div>
+    ${section("Start here", entry.map(e => `<div>${kindPill(e)} ${link(e.id)} <span class="meta">${esc(brief(e))}</span></div>`).join("") || '<div class="empty">No main() found.</div>')}
+    ${section("How to read a flow", `<div class="doc">Each function's body is reduced to what it does, in execution order:
+the project functions it calls, the signals it emits, the connect() calls it makes, and its returns.
+Calls sit inside the if / else / loop / switch blocks that decide whether they run; a block's header is its condition.
+Arguments are evaluated first, so a call used as an argument is listed before the call that uses it.
+
+Click ▸ on a call to open that function's flow in place, on an emit to see its listeners, and on a listener to follow the slot.
+Queued listeners run later on the receiver's thread, after the emitting function continues.
+Library calls (Qt, VTK, std) are hidden unless "Library calls" is ticked.</div>
+<div class="legend"><span class="pill k-method">call</span><span class="pill k-signal">emit</span><span class="pill k-slot">→ slot</span><span class="pill" style="color:var(--conn)">connect</span><span class="pill k-slot">invoke</span><span class="pill k-slot">timer</span><span class="pill" style="color:var(--ret)">return</span><span class="pill" style="color:var(--lib)">lib</span></div>`)}
+    ${diag.length ? section("Parse warnings", `<div class="meta">These files had parse errors; some calls in them may be unresolved.</div>` + diag.map(([f, d]) => `<div class="mono">${esc(f)}: ${esc(d[0])}</div>`).join("")) : ""}`;
+}
+function route() {
+  const id = decodeURIComponent(location.hash.slice(1));
+  document.querySelectorAll(".tree .cur").forEach(e => e.classList.remove("cur"));
+  if (!id) viewHome();
+  else if (id === "signals") viewSignals();
+  else if (S[id]) { isClass(S[id]) ? viewClass(S[id]) : viewFunction(S[id]); markTree(id); }
+  else main.innerHTML = `<div class="empty">Unknown item ${esc(id)}.</div>`;
+  main.scrollTop = 0;
+}
+addEventListener("hashchange", route);
+
+// ---------------------------------------------------------------- sidebar
+let tab = "classes";
+function byName(a, b) { return S[a].qual.localeCompare(S[b].qual); }
+function treeClasses(f) {
+  const ids = Object.keys(S).filter(id => isClass(S[id])).sort(byName);
+  return ids.map(id => {
+    const s = S[id];
+    const members = s.members.filter(m => !f || S[m].qual.toLowerCase().includes(f));
+    if (f && !s.qual.toLowerCase().includes(f) && !members.length) return "";
+    const grp = (t, pred) => { const xs = members.filter(m => pred(S[m])); return xs.length ? `<div class="grp">${t}</div>` + xs.map(m => leaf(m, S[m].name)).join("") : ""; };
+    return `<details ${f ? "open" : ""}><summary data-id="${id}"><a href="#${id}">${esc(s.qual)}</a>${s.qobject ? ' <span class="tag">QObject</span>' : ""}</summary>
+      ${grp("signals", m => m.role === "signal")}${grp("slots", m => m.role === "slot")}${grp("methods", m => !m.role)}</details>`;
+  }).join("");
+}
+function leaf(id, text) { const s = S[id]; return `<div class="leaf" data-id="${id}">${kindPill(s)}<a href="#${id}" title="${esc(s.qual)}">${esc(text)}</a></div>`; }
+function treeFiles(f) {
+  return Object.keys(D.files).sort().map(file => {
+    const e = D.files[file];
+    const cls = e.classes.filter(id => !f || S[id].qual.toLowerCase().includes(f) || file.toLowerCase().includes(f));
+    const fns = e.functions.filter(id => !f || S[id].qual.toLowerCase().includes(f) || file.toLowerCase().includes(f));
+    if (!cls.length && !fns.length) return "";
+    return `<details ${f ? "open" : ""}><summary><span class="mono">${esc(file.replace(/^src\//, ""))}</span></summary>${cls.map(id => leaf(id, S[id].qual)).join("")}${fns.sort(byName).map(id => leaf(id, S[id].qual)).join("")}</details>`;
+  }).join("");
+}
+function treeSignals(f) {
+  const sigs = Object.keys(S).filter(id => S[id].role === "signal" && (!f || S[id].qual.toLowerCase().includes(f))).sort(byName);
+  return `<div class="leaf"><a href="#signals">All connections (${C.length})</a></div>` + sigs.map(id =>
+    `<div class="leaf" data-id="${id}">${kindPill(S[id])}<a href="#${id}">${esc(S[id].qual)}</a><span class="tag">${listenersOf(id).length}</span></div>`).join("");
+}
+function drawTree() {
+  const f = $("#navfilter").value.trim().toLowerCase();
+  $("#tree").innerHTML = tab === "classes" ? treeClasses(f) : tab === "files" ? treeFiles(f) : treeSignals(f);
+  markTree(decodeURIComponent(location.hash.slice(1)));
+}
+function markTree(id) {
+  document.querySelectorAll(`.tree [data-id="${CSS.escape(id)}"]`).forEach(e => e.classList.add("cur"));
+}
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
+  tab = b.dataset.tab; drawTree();
+});
+$("#navfilter").oninput = drawTree;
+
+// ---------------------------------------------------------------- search
+const all = Object.values(S).filter(s => s.kind !== "lambda").map(s => ({id: s.id, q: s.qual.toLowerCase(), n: s.name.toLowerCase(), s}));
+const results = $("#results"), search = $("#search");
+let sel = 0, hits = [];
+function runSearch() {
+  const q = search.value.trim().toLowerCase();
+  if (!q) { results.style.display = "none"; return; }
+  hits = all.filter(x => x.q.includes(q)).sort((a, b) => (b.n === q) - (a.n === q) || (b.n.startsWith(q)) - (a.n.startsWith(q)) || isClass(b.s) - isClass(a.s) || a.q.length - b.q.length).slice(0, 60);
+  sel = 0;
+  results.innerHTML = hits.length ? hits.map((x, i) => `<div data-i="${i}" class="${i === 0 ? "sel" : ""}">${kindPill(x.s)}<span>${esc(x.s.qual)}</span><span class="meta mono">${esc(x.s.file)}</span></div>`).join("") : `<div class="empty">No matches</div>`;
+  results.style.display = "block";
+}
+function pick(i) { if (hits[i]) { location.hash = hits[i].id; results.style.display = "none"; search.blur(); } }
+search.oninput = runSearch;
+search.onkeydown = e => {
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault(); sel = Math.max(0, Math.min(hits.length - 1, sel + (e.key === "ArrowDown" ? 1 : -1)));
+    results.querySelectorAll("div[data-i]").forEach((d, i) => d.classList.toggle("sel", i === sel));
+    results.querySelector(".sel")?.scrollIntoView({block: "nearest"});
+  } else if (e.key === "Enter") pick(sel);
+  else if (e.key === "Escape") { results.style.display = "none"; search.blur(); }
+};
+results.onclick = e => { const d = e.target.closest("div[data-i]"); if (d) pick(+d.dataset.i); };
+document.addEventListener("click", e => { if (!e.target.closest("#results") && e.target !== search) results.style.display = "none"; });
+document.addEventListener("keydown", e => { if (e.key === "/" && document.activeElement.tagName !== "INPUT") { e.preventDefault(); search.focus(); search.select(); } });
+
+// ---------------------------------------------------------------- options
+const store = {get: k => { try { return localStorage.getItem("codemap." + k); } catch (e) { return null; } },
+               set: (k, v) => { try { localStorage.setItem("codemap." + k, v); } catch (e) {} }};
+function bindOpt(id, cls, invert) {
+  const box = $("#" + id);
+  const saved = store.get(id);
+  if (saved !== null) box.checked = saved === "1";
+  const apply = () => { document.body.classList.toggle(cls, invert ? !box.checked : box.checked); store.set(id, box.checked ? "1" : "0"); };
+  box.onchange = apply; apply();
+}
+bindOpt("optLib", "hide-lib", true);
+bindOpt("optRet", "hide-ret", true);
+bindOpt("optLn", "hide-ln", true);
+const theme = $("#optTheme");
+theme.value = store.get("theme") || "";
+const applyTheme = () => { if (theme.value) document.documentElement.dataset.theme = theme.value; else delete document.documentElement.dataset.theme; store.set("theme", theme.value); };
+theme.onchange = applyTheme; applyTheme();
+
+drawTree();
+route();
+</script>
+</body>
+</html>
