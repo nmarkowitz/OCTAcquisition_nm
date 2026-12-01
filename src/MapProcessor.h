@@ -80,7 +80,7 @@ private:
     QList<float*>   m_listMIP;
     float*  m_dataSurface3D;
     int     m_nFramesReceived;
-    QElapsedTimer m_surfacePreviewTimer; // Throttles the display-only 2D preview in 3D mode.
+    QElapsedTimer m_surfacePreviewTimer; // Throttles the display-only surface overlay (2D preview in 3D mode, per-frame 2D surface otherwise).
 };
 
 #endif // MAPPROCESSOR_H

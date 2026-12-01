@@ -634,8 +634,15 @@ void MapProcessor::ProcessFrame(int nFrame)
         //emit SurfaceFindingDataAvailable(surface, m_nX, 0, projectionDepth);
         // Emit an owned copy: the receiver runs later on other threads, after `surface` is freed.
         // The whole-tile 3D surface is published once by the 3D branch above, not per frame.
-        if (!m_dataSurface3D)
+        // Display only: limit the overlay to ~10 updates per second so per-B-scan emits do not
+        // queue up on the GUI thread. The tile's last frame is always shown. Projections, crops
+        // and the saved surface map use `surface` directly and see every frame.
+        const qint64 overlayIntervalMs = 100;
+        const bool showSurface = nFrame == m_nFrames - 1 || !m_surfacePreviewTimer.isValid() ||
+                                 m_surfacePreviewTimer.elapsed() >= overlayIntervalMs;
+        if (!m_dataSurface3D && showSurface)
         {
+            m_surfacePreviewTimer.restart();
             QVector<float> surfaceCopy(m_nX);
             memcpy(surfaceCopy.data(), surface, sizeof(float) * m_nX);
             emit SurfaceFindingDataAvailable(surfaceCopy, m_nX, m_nSurfaceFindingOffset, projectionDepth);
