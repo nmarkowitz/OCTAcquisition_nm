@@ -74,6 +74,10 @@ DataRecorder::DataRecorder(QObject *parent) : QObject(parent),
     m_bSurfaceFinding3D(false),
     m_nSurfaceFindingDepth(70),
     m_nSurfaceFindingOffset(15),
+    m_nOrientationMethod(0), // Histogram orientation until settings arrive.
+    m_dOrientationKappa(0.0), // No depth-drift correction until settings arrive.
+    m_bSaveBirefringence(false), // No birefringence map until settings arrive.
+    m_dBirefringenceWavelengthUm(1.31), // Linc centre wavelength, um.
     m_bSaveSurfaceFinding(false),
     m_bSaveCropped3DVolume(false),
     m_dataFocus(NULL),
@@ -490,6 +494,12 @@ void DataRecorder::FillBuffer(const float *data, int data_size, int frame_number
         mp->m_bSurfaceFinding3D = m_bSurfaceFinding3D;
         mp->m_nSurfaceFindingDepth = m_nSurfaceFindingDepth;
         mp->m_nSurfaceFindingOffset = m_nSurfaceFindingOffset;
+        // Orientation map method and its depth-drift correction.
+        mp->m_nOrientationMethod = m_nOrientationMethod;
+        mp->m_dOrientationKappa = m_dOrientationKappa;
+        // Optional birefringence map fitted from the retardance in the en-face window.
+        mp->m_bSaveBirefringence = m_bSaveBirefringence;
+        mp->m_dBirefringenceWavelengthUm = m_dBirefringenceWavelengthUm;
         mp->m_bSaveSurfaceFinding = m_bSaveSurfaceFinding;
         mp->m_bSaveCropped3DVolume = m_bSaveCropped3DVolume;
         mp->m_bOutputComplex = m_bOutputComplex;
@@ -807,6 +817,10 @@ void DataRecorder::SetDataInfo(const QVariantMap &map)
     m_bSurfaceFinding3D = map["SurfaceFinding3D"].toBool(); // Whole-tile instead of per-B-scan detection.
     m_nSurfaceFindingDepth = map["SurfaceFindingDepth"].toInt(); // Axial search depth.
     m_nSurfaceFindingOffset = map["SurfaceFindingOffset"].toInt(); // Offset from detected surface.
+    m_nOrientationMethod = map.value("OrientationMethod", 0).toInt(); // 0 = histogram, 1 = circular mean.
+    m_dOrientationKappa = map.value("OrientationKappa", 0.0).toDouble(); // Depth drift, degrees per pixel.
+    m_bSaveBirefringence = map.value("SaveBirefringence", false).toBool(); // Write _biref.nii.
+    m_dBirefringenceWavelengthUm = map.value("BirefringenceWavelengthUm", 1.31).toDouble(); // Fit wavelength, um.
     m_bSaveSurfaceFinding = map["SaveSurfaceFinding"].toBool(); // Persist detected surface results.
 
     // Begin with a standard single-file NIfTI-1 header supplied by the writer helper.

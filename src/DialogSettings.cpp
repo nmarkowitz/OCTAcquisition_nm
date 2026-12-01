@@ -122,6 +122,9 @@ void DialogSettings::SetSettings(const QVariantMap &map)
     ui->widgetSurfaceFinding->setVisible(map["UseSurfaceFinding"].toBool());
     ui->lineEditSurfaceDepth->setText(QString::number(map["SurfaceFindingDepth"].toInt()));
     ui->lineEditSurfaceOffset->setText(QString::number(map["SurfaceFindingOffset"].toInt()));
+    // Orientation method (0 = histogram, 1 = circular mean) and depth drift; missing keys use the defaults.
+    ui->comboBoxOrientationMethod->setCurrentIndex(map.value("OrientationMethod", 1).toInt() == 1 ? 1 : 0);
+    ui->lineEditOrientationKappa->setText(QString::number(map.value("OrientationKappa", 0.341).toDouble()));
     ui->lineEditFocusOffset->setText(QString::number(map["FocusLayerOffset"].toInt()));
     ui->lineEditNumberOfLayers->setText(QString::number(map["FocusLayerCount"].toInt()));
     ui->lineEditLayerDepth->setText(QString::number(map["FocusLayerDepth"].toInt()));
@@ -170,6 +173,9 @@ QVariantMap DialogSettings::GetSettings()
     map["UseSurfaceFinding"] = ui->checkBoxUseSurfaceFinding->isChecked();
     map["SurfaceFindingDepth"] = ui->lineEditSurfaceDepth->text().trimmed().toInt();
     map["SurfaceFindingOffset"] = ui->lineEditSurfaceOffset->text().trimmed().toInt();
+    // Orientation map method index and depth drift in degrees per depth pixel.
+    map["OrientationMethod"] = ui->comboBoxOrientationMethod->currentIndex();
+    map["OrientationKappa"] = ui->lineEditOrientationKappa->text().trimmed().toDouble();
 
     map["FocusLayerOffset"] = ui->lineEditFocusOffset->text().trimmed().toInt();
     map["FocusLayerCount"] = ui->lineEditNumberOfLayers->text().trimmed().toInt();

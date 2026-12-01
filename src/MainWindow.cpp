@@ -1061,6 +1061,11 @@ QStringList MainWindow::FindRecordingNameCollisions(const QString& datasetDirect
                     proposedNames.append(derivative.replace(".nii", "_retardance.nii"));
                     derivative = processedName;
                     proposedNames.append(derivative.replace(".nii", "_orientation.nii"));
+                    if (Global::mSettingsGeneral["SaveBirefringence"].toBool())
+                    {
+                        derivative = processedName;
+                        proposedNames.append(derivative.replace(".nii", "_biref.nii"));
+                    }
                 }
                 if (Global::mSettingsGeneral["SaveSurfaceFinding"].toBool())
                 {

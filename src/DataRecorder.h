@@ -167,6 +167,10 @@ private:
     bool m_bSurfaceFinding3D; // Detects the surface once per tile instead of per B-scan.
     int m_nSurfaceFindingDepth; // Search depth/window size in processed axial samples.
     int m_nSurfaceFindingOffset; // Axial offset applied to the detected surface.
+    int m_nOrientationMethod; // Orientation map method: 0 = 5-degree histogram mode, 1 = circular mean (PSOCTRec).
+    bool m_bSaveBirefringence; // Requests the _biref.nii en-face birefringence map.
+    double m_dBirefringenceWavelengthUm; // Centre wavelength used by the birefringence fit, um.
+    double m_dOrientationKappa; // Orientation drift with depth in degrees per depth pixel (0 = none).
     bool m_bSaveSurfaceFinding; // Requests persistence of surface-finding output.
     bool m_bSaveCropped3DVolume; // Requests a cropped processed 3D volume.
     float* m_dataFocus; // Owns first-angle focus values, one value per X/Y position.

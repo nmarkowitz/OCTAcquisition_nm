@@ -18,6 +18,7 @@ public:
     float*      m_dataMIP;
     float*      m_dataRetardance;
     float*      m_dataOrientation;
+    float*      m_dataBirefringence;    // Fitted birefringence (dimensionless), only when saved.
     float*      m_dataSurfaceFinding;
     float*      m_dataCropped3D;
     float*      m_dataCropped3DFocus;
@@ -34,6 +35,10 @@ public:
     bool        m_bSurfaceFinding3D;
     int         m_nSurfaceFindingDepth;
     int         m_nSurfaceFindingOffset;
+    int         m_nOrientationMethod;   // Orientation map: 0 = 5-degree histogram mode (old), 1 = circular mean (PSOCTRec).
+    bool        m_bSaveBirefringence;   // Write `_biref.nii` (dual source only).
+    double      m_dBirefringenceWavelengthUm; // Centre wavelength for the birefringence fit, um.
+    double      m_dOrientationKappa;    // Axis drift with depth in degrees per depth pixel (0.341 on the Linc system; 0 = none).
     bool        m_bSaveMultipleLayers;
     int         m_nNumberOfLayers;
     int         m_nLayerDepth;

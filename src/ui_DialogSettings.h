@@ -77,6 +77,10 @@ public:
     QLabel *label_3;
     QLineEdit *lineEditSurfaceDepth;
     QSpacerItem *horizontalSpacer_4;
+    QLabel *labelOrientationMethod;
+    QComboBox *comboBoxOrientationMethod;
+    QLabel *labelOrientationKappa;
+    QLineEdit *lineEditOrientationKappa;
     QCheckBox *checkBoxSaveSurfaceFinding;
     QCheckBox *checkBoxSaveCroppedVolume;
     QCheckBox *checkBoxSurfaceFinding3D;
@@ -378,20 +382,43 @@ public:
 
         gridLayout_3->addItem(horizontalSpacer_4, 0, 5, 1, 1);
 
+        labelOrientationMethod = new QLabel(widgetSurfaceFinding);
+        labelOrientationMethod->setObjectName(QString::fromUtf8("labelOrientationMethod"));
+
+        gridLayout_3->addWidget(labelOrientationMethod, 1, 0, 1, 1);
+
+        comboBoxOrientationMethod = new QComboBox(widgetSurfaceFinding);
+        comboBoxOrientationMethod->addItem(QString());
+        comboBoxOrientationMethod->addItem(QString());
+        comboBoxOrientationMethod->setObjectName(QString::fromUtf8("comboBoxOrientationMethod"));
+
+        gridLayout_3->addWidget(comboBoxOrientationMethod, 1, 1, 1, 2);
+
+        labelOrientationKappa = new QLabel(widgetSurfaceFinding);
+        labelOrientationKappa->setObjectName(QString::fromUtf8("labelOrientationKappa"));
+
+        gridLayout_3->addWidget(labelOrientationKappa, 1, 3, 1, 1);
+
+        lineEditOrientationKappa = new QLineEdit(widgetSurfaceFinding);
+        lineEditOrientationKappa->setObjectName(QString::fromUtf8("lineEditOrientationKappa"));
+        lineEditOrientationKappa->setMaximumSize(QSize(50, 16777215));
+
+        gridLayout_3->addWidget(lineEditOrientationKappa, 1, 4, 1, 1);
+
         checkBoxSaveSurfaceFinding = new QCheckBox(widgetSurfaceFinding);
         checkBoxSaveSurfaceFinding->setObjectName(QString::fromUtf8("checkBoxSaveSurfaceFinding"));
 
-        gridLayout_3->addWidget(checkBoxSaveSurfaceFinding, 1, 0, 1, 6);
+        gridLayout_3->addWidget(checkBoxSaveSurfaceFinding, 2, 0, 1, 6);
 
         checkBoxSaveCroppedVolume = new QCheckBox(widgetSurfaceFinding);
         checkBoxSaveCroppedVolume->setObjectName(QString::fromUtf8("checkBoxSaveCroppedVolume"));
 
-        gridLayout_3->addWidget(checkBoxSaveCroppedVolume, 2, 0, 1, 6);
+        gridLayout_3->addWidget(checkBoxSaveCroppedVolume, 3, 0, 1, 6);
 
         checkBoxSurfaceFinding3D = new QCheckBox(widgetSurfaceFinding);
         checkBoxSurfaceFinding3D->setObjectName(QString::fromUtf8("checkBoxSurfaceFinding3D"));
 
-        gridLayout_3->addWidget(checkBoxSurfaceFinding3D, 3, 0, 1, 6);
+        gridLayout_3->addWidget(checkBoxSurfaceFinding3D, 4, 0, 1, 6);
 
 
         verticalLayout_3->addWidget(widgetSurfaceFinding);
@@ -745,6 +772,18 @@ public:
         label_2->setText(QCoreApplication::translate("DialogSettings", "Offset", nullptr));
         label_3->setText(QCoreApplication::translate("DialogSettings", "Depth", nullptr));
         lineEditSurfaceDepth->setText(QString());
+        labelOrientationMethod->setText(QCoreApplication::translate("DialogSettings", "Orientation", nullptr));
+        comboBoxOrientationMethod->setItemText(0, QCoreApplication::translate("DialogSettings", "Histogram (5\302\260)", nullptr));
+        comboBoxOrientationMethod->setItemText(1, QCoreApplication::translate("DialogSettings", "Circular mean (Julia)", nullptr));
+
+#if QT_CONFIG(tooltip)
+        comboBoxOrientationMethod->setToolTip(QCoreApplication::translate("DialogSettings", "Orientation map method. Histogram (5\302\260): the old mode of 5-degree bins of half the per-depth phase difference. Circular mean (Julia): half the angle of the summed unit phasors ch1\302\267conj(ch2), the PSOCTRec definition used by the 3D optic axis fit. Both use the Offset/Depth window above; Offset 5 / Depth 31 approximates Julia's surface+5..+35 window.", nullptr));
+#endif // QT_CONFIG(tooltip)
+        labelOrientationKappa->setText(QCoreApplication::translate("DialogSettings", "Kappa (\302\260/px)", nullptr));
+#if QT_CONFIG(tooltip)
+        lineEditOrientationKappa->setToolTip(QCoreApplication::translate("DialogSettings", "Depth drift of the optic axis in degrees per depth pixel, removed before averaging (0.341 on the Linc system; 0 disables). Applies to both methods. Offset 5 / Depth 31 approximates Julia's surface+5..+35 window.", nullptr));
+#endif // QT_CONFIG(tooltip)
+        lineEditOrientationKappa->setText(QString());
         checkBoxSaveSurfaceFinding->setText(QCoreApplication::translate("DialogSettings", "Save surface finding map", nullptr));
         checkBoxSaveCroppedVolume->setText(QCoreApplication::translate("DialogSettings", "Save cropped 3D volume based on surface finding", nullptr));
 #if QT_CONFIG(tooltip)

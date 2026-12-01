@@ -128,7 +128,11 @@ inline float atan2_approximation2(float y, float x)
 MapProcessor::MapProcessor(QObject* parent)
     : QObject(parent), m_dataAIP(NULL), m_dataMIP(NULL), m_dataOrientation(NULL),
       m_dataRetardance(NULL), m_dataFocus(NULL), m_dataSurfaceFinding(NULL), m_dataCropped3D(NULL),
-      m_dataCropped3DFocus(NULL), m_bSurfaceFinding3D(false), m_dataSurface3D(NULL),
+      m_dataCropped3DFocus(NULL), m_bSurfaceFinding3D(false),
+      // Orientation defaults to the histogram method without drift until DataRecorder sets it.
+      m_nOrientationMethod(0), m_dOrientationKappa(0.0), m_dataSurface3D(NULL),
+      // No birefringence map until DataRecorder requests one.
+      m_dataBirefringence(NULL), m_bSaveBirefringence(false), m_dBirefringenceWavelengthUm(1.31),
       m_nFramesReceived(0)
 {
     // Queue frame processing onto this object's worker thread so the recorder thread only copies
@@ -182,6 +186,10 @@ void MapProcessor::Allocate(int nx, int ny, int nz, int data_size)
     m_dataRetardance = new float[enFaceValueCount];
     m_dataFocus = new float[enFaceValueCount];
 
+    // Birefringence is fitted from retardance, so it exists only for dual-source data.
+    if (m_bSaveBirefringence && m_bDualSource)
+        m_dataBirefringence = new float[enFaceValueCount];
+
     // Allocate a saved surface index for every X/Y position only when that optional output is on.
     if (m_bSaveSurfaceFinding)
         m_dataSurfaceFinding = new float[enFaceValueCount];
@@ -228,6 +236,11 @@ void MapProcessor::Release()
     {
         delete[] m_dataRetardance;
         m_dataRetardance = NULL;
+    }
+    if (m_dataBirefringence)
+    {
+        delete[] m_dataBirefringence;
+        m_dataBirefringence = NULL;
     }
 
     // Release the copied focus-depth surface used by multilayer and focus-relative products.
@@ -370,7 +383,25 @@ void MapProcessor::DoWriteProcessedMaps()
             filenames << fn;
         }
 
-        // Write the histogram-selected dominant orientation angle map in degrees.
+        // Write the birefringence map (dimensionless delta n) when it was requested.
+        if (m_dataBirefringence)
+        {
+            fn = m_strFilename;
+            fn.replace(".nii", "_biref.nii");
+            if (!m_mapWriter.Open(qPrintable(fn), h))
+            {
+                emit Error("Can not open file to save");
+                qDebug() << "Can not open file to save birefringence map";
+            }
+            else
+            {
+                m_mapWriter.WriteDataBlock(m_dataBirefringence, m_nX * m_nFrames * sizeof(float));
+                m_mapWriter.Close();
+                filenames << fn;
+            }
+        }
+
+        // Write the orientation angle map in degrees (histogram mode or circular mean).
         fn = m_strFilename;
         fn.replace(".nii", "_orientation.nii");
         if (!m_mapWriter.Open(qPrintable(fn), h))
@@ -758,6 +789,9 @@ void MapProcessor::ProcessFrame(int nFrame)
         float* firstSource = frame + polarizationInputOffset;
         float* secondSource = frame + polarizationInputOffset + 2 * sourcePlaneSize;
 
+        // Axial pixel size in micrometres for the birefringence fit (header pixdim[2] is in mm).
+        const double axialPixelUm = m_niftiHeader.pixdim[2] * 1000.0;
+
         // Calculate one depth-averaged retardance value per lateral column.
         for (int xIndex = 0; xIndex < m_nX; ++xIndex)
         {
@@ -779,6 +813,10 @@ void MapProcessor::ProcessFrame(int nFrame)
             if (m_bUseSurfaceFinding)
                 setSurfaceWindow(xIndex);
 
+            // Least-squares sums for birefringence: optical path difference (um) against depth
+            // below the top of the window (um). Depth grows toward smaller row indices.
+            double fitSumDepth = 0.0, fitSumOpd = 0.0, fitSumDepth2 = 0.0, fitSumDepthOpd = 0.0;
+
             // Convert each source's complex value to magnitude, then convert their angular ratio
             // from radians to degrees before accumulating through depth.
             for (int depthIndex = projectionStart; depthIndex < projectionEnd; ++depthIndex)
@@ -795,10 +833,33 @@ void MapProcessor::ProcessFrame(int nFrame)
                 const double retardanceDegrees =
                     atan2_approximation1(firstMagnitude, secondMagnitude) / PI * 180;
                 summedRetardanceDegrees += retardanceDegrees;
+
+                if (m_dataBirefringence)
+                {
+                    const double depthUm = (projectionEnd - 1 - depthIndex) * axialPixelUm;
+                    const double opdUm =
+                        (90.0 - retardanceDegrees) / 360.0 * m_dBirefringenceWavelengthUm;
+                    fitSumDepth += depthUm;
+                    fitSumOpd += opdUm;
+                    fitSumDepth2 += depthUm * depthUm;
+                    fitSumDepthOpd += depthUm * opdUm;
+                }
             }
 
             summedRetardanceDegrees /= projectionEnd - projectionStart;
             m_dataRetardance[nFrame * m_nX + xIndex] = summedRetardanceDegrees;
+
+            // Birefringence = slope of the straight-line fit; 0 when fewer than 3 samples.
+            if (m_dataBirefringence)
+            {
+                const int count = projectionEnd - projectionStart;
+                const double denominator = count * fitSumDepth2 - fitSumDepth * fitSumDepth;
+                m_dataBirefringence[nFrame * m_nX + xIndex] =
+                    (count >= 3 && denominator > 0)
+                        ? static_cast<float>((count * fitSumDepthOpd - fitSumDepth * fitSumOpd) /
+                                             denominator)
+                        : 0.0f;
+            }
         }
 
         // Reuse one depth line and one histogram across X columns for dominant orientation.
@@ -807,6 +868,9 @@ void MapProcessor::ProcessFrame(int nFrame)
         const int histogramBinCount = 180 / histogramStepDegrees;
         int* histogram = new int[histogramBinCount];
         const double minimumOrientationDegrees = -90.0;
+
+        // Depth drift of the optic axis converted once to radians per depth pixel.
+        const double kappaRadPerPixel = m_dOrientationKappa * PI / 180.0;
 
         for (int xIndex = 0; xIndex < m_nX; ++xIndex)
         {
@@ -826,6 +890,41 @@ void MapProcessor::ProcessFrame(int nFrame)
             if (m_bUseSurfaceFinding)
                 setSurfaceWindow(xIndex);
 
+            // Circular mean of ch1 * conj(ch2) over the window, matching PSOCTRec TissueMetrics.jl
+            // compute_enface_ori_legacy_window: unit-weighted phasors, each rotated by
+            // -2 * kappa * z to remove the axis drift, then half the mean angle in degrees.
+            if (m_nOrientationMethod == 1)
+            {
+                double summedReal = 0.0;
+                double summedImaginary = 0.0;
+                for (int depthIndex = projectionStart; depthIndex < projectionEnd; ++depthIndex)
+                {
+                    const qlonglong inputVoxel = depthIndex * m_nX + xIndex;
+                    const double firstReal = firstSource[inputVoxel];
+                    const double firstImaginary = firstSource[inputVoxel + sourcePlaneSize];
+                    const double secondReal = secondSource[inputVoxel];
+                    const double secondImaginary = secondSource[inputVoxel + sourcePlaneSize];
+
+                    // ch1 * conj(ch2); skip voxels with no signal in either channel.
+                    const double crossReal = firstReal * secondReal + firstImaginary * secondImaginary;
+                    const double crossImaginary = firstImaginary * secondReal - firstReal * secondImaginary;
+                    if (crossReal == 0.0 && crossImaginary == 0.0)
+                        continue;
+
+                    // Julia's 1-based depth index counted from the other end of the flipped depth axis.
+                    const double juliaDepth = processedDepth + 1 - depthIndex;
+                    const double angle =
+                        atan2(crossImaginary, crossReal) - 2.0 * kappaRadPerPixel * juliaDepth;
+                    summedReal += cos(angle);
+                    summedImaginary += sin(angle);
+                }
+
+                // Half the mean phasor angle, in degrees within (-90, 90].
+                m_dataOrientation[nFrame * m_nX + xIndex] =
+                    atan2(summedImaginary, summedReal) / 2 * 180 / PI;
+                continue;
+            }
+
             // Calculate half the phase difference between sources at every selected depth.
             for (int depthIndex = projectionStart; depthIndex < projectionEnd; ++depthIndex)
             {
@@ -844,6 +943,19 @@ void MapProcessor::ProcessFrame(int nFrame)
 
                 // Convert half the wrapped phase difference from radians to degrees.
                 orientationByDepth[depthIndex] = phaseDifference / 2 / PI * 180;
+            }
+
+            // Remove the axis drift with depth (same depth index as the circular mean) and wrap
+            // back into [-90, 90). Skipped when kappa is 0 so the old output is unchanged.
+            if (m_dOrientationKappa != 0.0)
+            {
+                for (int depthIndex = projectionStart; depthIndex < projectionEnd; ++depthIndex)
+                {
+                    double orientation = orientationByDepth[depthIndex] -
+                                         m_dOrientationKappa * (processedDepth + 1 - depthIndex);
+                    orientation -= 180.0 * floor((orientation + 90.0) / 180.0);
+                    orientationByDepth[depthIndex] = orientation;
+                }
             }
 
             // Clear all 5-degree bins before accumulating this column's depth samples.

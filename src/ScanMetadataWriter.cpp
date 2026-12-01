@@ -79,6 +79,21 @@ QJsonObject EnFaceSettings(const QVariantMap& settings, int processedDepth,
         enFace["projection_end_pixel"] = processedDepth - 50;
     }
 
+    // The orientation method and its depth drift apply to both the surface and fixed windows.
+    enFace["orientation_method"] =
+        settings.value("OrientationMethod", 0).toInt() == 1 ? "circular_mean" : "histogram_5deg";
+    enFace["orientation_kappa_deg_per_px"] = settings.value("OrientationKappa", 0.0).toDouble();
+    enFace["orientation_depth_index"] = "processed_depth + 1 - row";
+
+    // The birefringence map is fitted over the same window as retardance.
+    if (settings.value("SaveBirefringence", false).toBool())
+    {
+        enFace["birefringence"] =
+            "least-squares slope of (90 - retardance)/360 * wavelength vs depth over the window";
+        enFace["birefringence_wavelength_um"] =
+            settings.value("BirefringenceWavelengthUm", 1.31).toDouble();
+    }
+
     // Multilayer maps use a separately measured focus surface and are emitted only when selected.
     if (settings.value("SaveMultiLayerMaps").toBool() && !settings.value("OutputFocus").toBool())
     {
