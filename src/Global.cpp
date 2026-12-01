@@ -56,9 +56,13 @@ void Global::Initialize()
     // Resume numbering defaults to the first chunk and clamps malformed persisted values.
     mSettingsGeneral["StartChunk"] =
         qMax(1, mSettingsGeneral.value("StartChunk", 1).toInt());
-    // Zero means continue after the last tile in filenames.csv; a slice is a one-time override.
+    // Continue after the last tile in filenames.csv unless turned off for one Record. Older
+    // settings stored this as Start at Slice 0, with a positive slice as the one-time override.
+    if (!mSettingsGeneral.contains("ContinueFromCsv"))
+        mSettingsGeneral["ContinueFromCsv"] = mSettingsGeneral.value("StartAtSlice", 0).toInt() <= 0;
+    // Start at Slice is used when continuing is off or the folder has no filenames.csv yet.
     mSettingsGeneral["StartAtSlice"] =
-        qMax(0, mSettingsGeneral.value("StartAtSlice", 0).toInt());
+        qMax(1, mSettingsGeneral.value("StartAtSlice", 1).toInt());
     // Migrate the previous single group size into both tilings so existing behavior is preserved.
     const int legacyTilesPerAcquisition = mSettingsGeneral.value("TilesPerAcquisition", 0).toInt();
     if (!mSettingsGeneral.contains("TilesInTiling1"))

@@ -172,9 +172,10 @@ private:
                                             int plannedUnits) const;
     /// Shows all collision details in an always-visible scrollable text box.
     void ShowRecordingNameCollisions(const QStringList& collisions);
-    /// Positions the file namer for a manual Record: a set Start at Slice wins, otherwise the tile
-    /// after the last filenames.csv row. Warns and returns false when the position is unknown.
-    /// @param usedStartOverride Set true when Start at Slice was used and must be cleared once recording starts.
+    /// Positions the file namer for a manual Record: the tile after the last filenames.csv row, or
+    /// Start at Slice/Start Chunk when Continue from csv file is off or the folder has no tile
+    /// positions yet. Warns and returns false only when the last row's acquisition label is unknown.
+    /// @param usedStartOverride Set true when Continue from csv file was off and must be turned back on once recording starts.
     bool StartRecordingPosition(bool* usedStartOverride);
 
     Ui::MainWindow *ui; // Owns all widgets generated from `MainWindow.ui`.
@@ -215,7 +216,7 @@ private:
     QThread m_threadNiftiCompression; // Event loop that prevents gzip from blocking rearm/UI work.
     qlonglong m_nFileNumberCount; // Numeric suffix for successive tile/volume filenames.
     RecordingFileNamer m_recordingFileNamer; // Counts slice/tiling positions and expands descriptive names.
-    bool m_bClearStartOverride; // True while a one-time Start at Slice awaits a successful Record start.
+    bool m_bClearStartOverride; // True while a one-time Start at Slice (Continue from csv file off) awaits a successful Record start.
     QString m_recordingManifestPath; // One stable JSON path shared by every file in a Record session.
     QVariantList m_recordingSessionUnits; // Per-tile settings retained while rewriting the one JSON.
     QMap<QString, QVariantMap> m_pendingFileMappings; // CSV metadata keyed by original data path.

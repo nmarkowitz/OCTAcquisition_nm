@@ -661,16 +661,18 @@ bool MainWindow::StartRecordingPosition(bool* usedStartOverride)
     const QString datasetFolder = Global::mSettingsGeneral["DatasetFolder"].toString();
     const int startChunk = qMax(1, Global::mSettingsGeneral.value("StartChunk", 1).toInt());
 
-    // An explicit Start at Slice is a deliberate redo or a new sample; it applies to one session.
-    const int startSlice = Global::mSettingsGeneral.value("StartAtSlice", 0).toInt();
-    if (startSlice > 0)
+    const int startSlice = qMax(1, Global::mSettingsGeneral.value("StartAtSlice", 1).toInt());
+
+    // With Continue from csv file off, Start at Slice is a deliberate redo or a new sample; it
+    // applies to one session, after which continuing is turned back on.
+    if (!Global::mSettingsGeneral.value("ContinueFromCsv", true).toBool())
     {
         m_recordingFileNamer.StartSession(startSlice, startChunk);
         *usedStartOverride = true;
         return true;
     }
 
-    // Otherwise continue after the last tile recorded here, surviving Stop, restarts and deletions.
+    // Continue after the last tile recorded here, surviving Stop, restarts and deletions.
     const RecordedTilePosition last = RecordingFileNamer::FindLastRecordedPosition(datasetFolder);
     if (last.valid)
     {
@@ -680,22 +682,16 @@ bool MainWindow::StartRecordingPosition(bool* usedStartOverride)
             this, "Record",
             QString("The last tile in filenames.csv (number %1, slice %2) has acquisition label "
                     "'%3', which is not one of the Acquisition Labels in Settings. Fix the labels, "
-                    "or set Start at Slice to choose where this recording starts.")
+                    "or turn off Continue from csv file and set Start at Slice to choose where "
+                    "this recording starts.")
                 .arg(last.number).arg(last.slice).arg(last.acq));
         return false;
     }
 
-    // Without tilings there are no slices to keep in step with opticstream.
-    if (!m_recordingFileNamer.UsesTilings())
-    {
-        m_recordingFileNamer.StartSession(1, startChunk);
-        return true;
-    }
-    QMessageBox::warning(
-        this, "Record",
-        "This dataset folder has no tile positions in filenames.csv yet. Set Start at Slice in "
-        "Settings (1 for a new sample) so slice numbers match opticstream.");
-    return false;
+    // No filenames.csv (or no tile positions in it yet): a new folder starts at Start at Slice and
+    // Start Chunk. Without tilings there are no slices to keep in step with opticstream.
+    m_recordingFileNamer.StartSession(m_recordingFileNamer.UsesTilings() ? startSlice : 1, startChunk);
+    return true;
 }
 
 void MainWindow::OnCompressedNiftiReady(const QString& filename, bool rawData)
@@ -1347,11 +1343,11 @@ void MainWindow::OnRecord(bool bManualStart)
             ShowRecordingNameCollisions(collisions);
             return;
         }
-        // A one-time Start at Slice applies to this session only; persist the cleared value now so a
-        // crash cannot replay it on the next launch.
+        // A one-time Start at Slice applies to this session only; turn Continue from csv file back
+        // on and persist it now so a crash cannot replay the override on the next launch.
         if (m_bClearStartOverride)
         {
-            Global::mSettingsGeneral["StartAtSlice"] = 0;
+            Global::mSettingsGeneral["ContinueFromCsv"] = true;
             Global::mSettingsGeneral["StartChunk"] = 1;
             QSettings().setValue("Settings/General", Global::mSettingsGeneral);
             m_bClearStartOverride = false;

@@ -37,12 +37,13 @@ Template expanded for that tile, for example
 finding raw files later; no file with that name is written. `{slice}` is the slice
 number (it used to be an alias for `{tile}`).
 
-Each manual Record continues after the last tile in `filenames.csv`, including after
-Stop, an application restart, or deleted spectral files. **Start at Slice** (with
-**Start Chunk**, the tile within that slice, counting Tiling 1 first) overrides that
-once, for a new sample or a deliberate redo, and is cleared when recording starts.
-With tilings configured, a folder without tile positions in `filenames.csv` refuses
-to record until Start at Slice is set (1 for a new sample).
+With **Continue from csv file** checked (the default), each manual Record continues
+after the last tile in `filenames.csv`, including after Stop, an application restart,
+or deleted spectral files. A folder with no `filenames.csv` yet (or no tile positions
+in it) starts at **Start at Slice** and **Start Chunk** (the tile within that slice,
+counting Tiling 1 first), 1 and 1 by default. Unchecking it starts the next Record at
+Start at Slice instead, once, for a new sample or a deliberate redo; it is checked
+again when that recording starts.
 
 This code is used alongside [Stages Software](https://github.com/CarolineMagnain/OCTStages) for movement of the sample.
 Experimental images can then be post processed using [Analysis Software](https://github.com/CarolineMagnain/OCTAnalysis).
