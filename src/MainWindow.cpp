@@ -442,7 +442,11 @@ void MainWindow::OnSettings()
     // Commit edits only when the user accepts rather than cancels the dialog.
     if (dlg.exec() == QDialog::Accepted)
     {
-        Global::mSettingsGeneral = dlg.GetSettings();
+        // Merge rather than replace, so settings the dialog doesn't show (e.g. SaveBirefringence)
+        // keep their values.
+        const QVariantMap edited = dlg.GetSettings();
+        for (auto it = edited.constBegin(); it != edited.constEnd(); ++it)
+            Global::mSettingsGeneral[it.key()] = it.value();
         this->menuBar()->setVisible(Global::mSettingsGeneral["ShowMenuBar"].toBool());
     }
 }
@@ -1061,7 +1065,7 @@ QStringList MainWindow::FindRecordingNameCollisions(const QString& datasetDirect
                     proposedNames.append(derivative.replace(".nii", "_retardance.nii"));
                     derivative = processedName;
                     proposedNames.append(derivative.replace(".nii", "_orientation.nii"));
-                    if (Global::mSettingsGeneral["SaveBirefringence"].toBool())
+                    if (Global::mSettingsGeneral.value("SaveBirefringence", true).toBool())
                     {
                         derivative = processedName;
                         proposedNames.append(derivative.replace(".nii", "_biref.nii"));

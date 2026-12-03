@@ -86,7 +86,7 @@ QJsonObject EnFaceSettings(const QVariantMap& settings, int processedDepth,
     enFace["orientation_depth_index"] = "processed_depth + 1 - row";
 
     // The birefringence map is fitted over the same window as retardance.
-    if (settings.value("SaveBirefringence", false).toBool())
+    if (settings.value("SaveBirefringence", true).toBool())
     {
         enFace["birefringence"] =
             "least-squares slope of (90 - retardance)/360 * wavelength vs depth over the window";

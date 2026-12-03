@@ -819,7 +819,7 @@ void DataRecorder::SetDataInfo(const QVariantMap &map)
     m_nSurfaceFindingOffset = map["SurfaceFindingOffset"].toInt(); // Offset from detected surface.
     m_nOrientationMethod = map.value("OrientationMethod", 0).toInt(); // 0 = histogram, 1 = circular mean.
     m_dOrientationKappa = map.value("OrientationKappa", 0.0).toDouble(); // Depth drift, degrees per pixel.
-    m_bSaveBirefringence = map.value("SaveBirefringence", false).toBool(); // Write _biref.nii.
+    m_bSaveBirefringence = map.value("SaveBirefringence", true).toBool(); // Write _biref.nii; on unless turned off.
     m_dBirefringenceWavelengthUm = map.value("BirefringenceWavelengthUm", 1.31).toDouble(); // Fit wavelength, um.
     m_bSaveSurfaceFinding = map["SaveSurfaceFinding"].toBool(); // Persist detected surface results.
 

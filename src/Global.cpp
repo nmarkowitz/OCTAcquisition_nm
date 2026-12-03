@@ -83,15 +83,16 @@ void Global::Initialize()
         mSettingsGeneral["SurfaceFindingOffset"] = 15;
     }
     // Orientation maps default to the circular mean matching PSOCTRec, with the Linc system
-    // depth drift. Values already saved in the settings are kept.
-    if (!mSettingsGeneral.contains("OrientationMethod"))
+    // depth drift. Values already saved in the settings are kept. A key that is present but
+    // empty (an invalid QVariant, e.g. left by reading it with operator[]) counts as missing.
+    if (!mSettingsGeneral.value("OrientationMethod").isValid())
         mSettingsGeneral["OrientationMethod"] = 1;
-    if (!mSettingsGeneral.contains("OrientationKappa"))
+    if (!mSettingsGeneral.value("OrientationKappa").isValid())
         mSettingsGeneral["OrientationKappa"] = 0.341;
     // The birefringence map (_biref.nii) feeds the 3D optic-axis fit, so it is on by default.
-    if (!mSettingsGeneral.contains("SaveBirefringence"))
+    if (!mSettingsGeneral.value("SaveBirefringence").isValid())
         mSettingsGeneral["SaveBirefringence"] = true;
-    if (!mSettingsGeneral.contains("BirefringenceWavelengthUm"))
+    if (!mSettingsGeneral.value("BirefringenceWavelengthUm").isValid())
         mSettingsGeneral["BirefringenceWavelengthUm"] = 1.31;
     if (mSettingsGeneral["FocusLayerCount"].toInt() == 0)
     {
