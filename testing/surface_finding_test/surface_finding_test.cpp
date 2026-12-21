@@ -1,8 +1,8 @@
 /// @file surface_finding_test.cpp
 /// Offline test harness for the application's surface finding. Each recorded *_processed.nii
 /// volume is fed frame by frame into the real `MapProcessor` (src/MapProcessor.cpp), which calls
-/// `SurfaceFind2D` (src/SurfaceFind2.cpp), or `SurfaceFind3D` (src/SurfaceFind3.cpp) with
-/// --surface-3d, and writes its maps exactly as during acquisition:
+/// `FindSurfacePerBScan` (src/SurfaceFinder.cpp), or `FindSurfaceWholeTile` with --surface-3d,
+/// and writes its maps exactly as during acquisition:
 ///
 ///     <name>_processed.nii                  copy of the input volume (skip with --no-copy-processed)
 ///     <name>_processed_surface_finding.nii  detected surface depth index per X/frame
@@ -13,8 +13,9 @@
 /// A-line jitter and fixed-pattern background correction (ArtifactReconstruction.cpp), using the
 /// calibration in a recording_session_*.json, and that volume is written as <name>_processed.nii.
 ///
-/// Note that SurfaceFind2D also writes its intermediate maps for the first frame it processes to
-/// e:\temp\surface_find_*.nii, as it does in the application.
+/// With --surface-debug, the surface finder's intermediate images are also written, for the first
+/// B-scan of each tile (whole-tile finding: the final surface), as
+/// <name>_processed_surface_debug_<step>.nii.
 
 #include <QCoreApplication>
 #include <QCommandLineParser>
@@ -32,6 +33,7 @@
 
 #include "ArtifactReconstruction.h"
 #include "MapProcessor.h"
+#include "NiftiWriter.h"
 #include "nifti1_io.h"
 
 namespace
@@ -50,8 +52,31 @@ struct Settings
     bool secondAngle;
     bool copyProcessed;
     bool artifact;
+    bool surfaceDebug; // Write the surface finder's intermediate images (--surface-debug).
     SpectralCalibration calibration; // Used with --artifact.
 };
+
+/// Writes one float image as a width x height x 1 NIfTI volume.
+void WriteDebugImage(const QString& path, const float* data, int width, int height)
+{
+    NiftiHeader h;
+    NiftiWriter writer;
+    writer.InitializeHeader(&h, NIFTI_FTYPE_NIFTI1_1);
+    h.datatype = DT_FLOAT;
+    h.dim[0] = 3;
+    h.dim[1] = width;
+    h.dim[2] = height;
+    h.dim[3] = 1;
+    h.pixdim[0] = 3;
+    h.pixdim[1] = 1;
+    h.pixdim[2] = 1;
+    h.pixdim[3] = 1;
+    if (!writer.Open(qPrintable(QDir::toNativeSeparators(path)), h))
+        fprintf(stderr, "    cannot write %s\n", qPrintable(path));
+    else
+        writer.WriteDataBlock(data, qlonglong(width) * height * sizeof(float));
+    writer.Close();
+}
 
 /// Parses tile selections such as "1 3 5-8" or "1,2,10".
 QSet<int> ParseTiles(const QStringList& tokens, bool* ok)
@@ -193,6 +218,26 @@ bool ProcessVolume(const QString& inputPath, const Settings& settings)
         processor.SetFocusSettings(QVariantMap(), NULL);
         processor.setProperty("SecondAngle", settings.secondAngle);
 
+        // Keep only the first B-scan's intermediate images: the per-B-scan finder reports its five
+        // steps once per frame, so the first "output" step closes the set.
+        bool debugDone = false;
+        if (settings.surfaceDebug)
+        {
+            QString debugBase = outputProcessed;
+            debugBase.chop(4); // ".nii"
+            processor.m_surfaceDebugSink = [debugBase, &debugDone](const char* step,
+                                                                    const float* image, int width,
+                                                                    int height) {
+                if (debugDone)
+                    return;
+                const QString path = QString("%1_surface_debug_%2.nii").arg(debugBase, step);
+                WriteDebugImage(path, image, width, height);
+                printf("    wrote %s\n", qPrintable(QDir::toNativeSeparators(path)));
+                if (strcmp(step, "output") == 0)
+                    debugDone = true;
+            };
+        }
+
         // FillFrame queues ProcessFrame; deliver each frame before copying the next to bound
         // memory and keep the frame order of a live acquisition. The last frame writes the maps.
         for (int frame = 0; frame < frameCount; ++frame)
@@ -234,7 +279,7 @@ int main(int argc, char* argv[])
 
     QCommandLineParser parser;
     parser.setApplicationDescription(
-        "Runs MapProcessor/SurfaceFind2D from src/ on recorded *_processed.nii volumes.");
+        "Runs MapProcessor and the surface finder from src/ on recorded *_processed.nii volumes.");
     parser.addHelpOption();
     parser.addPositionalArgument("files", "Explicit *_processed.nii files (overrides --input-dir).",
                                  "[files...]");
@@ -252,7 +297,10 @@ int main(int argc, char* argv[])
     QCommandLineOption secondAngleOption("second-angle",
                                          "Process as the second acquisition angle (refine range 100).");
     QCommandLineOption surface3DOption("surface-3d",
-                                       "Use whole-tile surface finding (SurfaceFind3D).");
+                                       "Use whole-tile surface finding (FindSurfaceWholeTile).");
+    QCommandLineOption surfaceDebugOption("surface-debug",
+                                          "Also write the surface finder's intermediate images for "
+                                          "the first B-scan of each tile.");
     QCommandLineOption noSurfaceOption("no-surface-finding",
                                        "Disable surface finding (fixed projection window).");
     QCommandLineOption noCopyOption("no-copy-processed",
@@ -267,7 +315,7 @@ int main(int argc, char* argv[])
     QCommandLineOption verboseOption("verbose", "Show the application's qDebug output.");
     parser.addOptions({inputDirOption, outputDirOption, tilesOption, depthOption, offsetOption,
                        secondAngleOption, surface3DOption, noSurfaceOption, noCopyOption,
-                       artifactOption, calibrationOption, verboseOption});
+                       artifactOption, calibrationOption, verboseOption, surfaceDebugOption});
     parser.process(app);
 
     Settings settings;
@@ -285,6 +333,7 @@ int main(int argc, char* argv[])
     settings.surface3D = parser.isSet(surface3DOption);
     settings.copyProcessed = !parser.isSet(noCopyOption);
     settings.artifact = parser.isSet(artifactOption);
+    settings.surfaceDebug = parser.isSet(surfaceDebugOption);
 
     // Collect the selected inputs.
     QStringList inputs;

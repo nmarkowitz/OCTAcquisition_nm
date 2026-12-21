@@ -19,10 +19,8 @@
 // Provide Qt logging for allocation, save, and legacy consistency diagnostics.
 #include <QDebug>
 
-// Provide the active coarse-to-refined B-scan surface detector.
-#include "SurfaceFind2.h"
-// Provide the whole-tile surface detector used when 3D surface finding is selected.
-#include "SurfaceFind3.h"
+// Provide the per-B-scan and whole-tile surface finders.
+#include "SurfaceFinder.h"
 // Provide NIfTI datatype and file-layout constants.
 #include "nifti1.h"
 // Provide the associated NIfTI C declarations used by the writer wrapper.
@@ -516,10 +514,10 @@ void MapProcessor::ProcessFrame(int nFrame)
     // Reconstruction retains one half of the original spectral samples as usable axial depth.
     const int processedDepth = m_nZ / 2;
 
-    // System specific offset to avoid autocorrelation artifact at top of imaging window.
-    const int autoCorr_offset = 30;
-    // The second acquisition angle uses a narrower coarse-to-refined search interval.
-    const int refinementRange = property("SecondAngle").toBool() ? 100 : 250;
+    // Search bounds, refine range and filter widths; the recording session manifest reports the
+    // same values through SurfaceParams::ForAcquisition.
+    const SurfaceParams surfaceParams =
+        SurfaceParams::ForAcquisition(processedDepth, property("SecondAngle").toBool());
 
     // 3D surface finding needs the whole tile: hold each frame until the last one arrives, detect
     // the surface once across all frames, then run the normal per-frame processing with it.
@@ -530,8 +528,7 @@ void MapProcessor::ProcessFrame(int nFrame)
 
         m_dataSurface3D = new float[m_nX * m_nFrames];
         const std::vector<const float*> frames(m_buffers.begin(), m_buffers.end());
-        SurfaceFind3D(frames, m_dataSurface3D, m_nX, processedDepth, autoCorr_offset,
-                      processedDepth - 2, refinementRange);
+        FindSurfaceWholeTile(frames, m_dataSurface3D, m_nX, surfaceParams, m_surfaceDebugSink);
 
         for (int frameIndex = 0; frameIndex < m_nFrames; ++frameIndex)
             ProcessFrame(frameIndex);
@@ -590,10 +587,8 @@ void MapProcessor::ProcessFrame(int nFrame)
         }
         else
         {
-            // Search from coarse indices 10 through min(700, depth-2). Both source layouts currently use the first
-            // processed intensity plane as the surface detector input.
-            qDebug() << "Surface Find dDepth:" << qMin(576, processedDepth - 2);
-            SurfaceFind2D(frame, surface, m_nX, processedDepth, autoCorr_offset,processedDepth - 2, refinementRange);
+            // Both source layouts use the first processed intensity plane as the detector input.
+            FindSurfacePerBScan(frame, surface, m_nX, surfaceParams, m_surfaceDebugSink);
         }
 
 

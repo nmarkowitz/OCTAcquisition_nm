@@ -3,6 +3,7 @@ rem Builds the surface-finding test harness (if needed) and runs it with the giv
 rem   build_and_run.bat --tiles 1
 rem   build_and_run.bat --tiles 1-5,10 --offset 20 --depth 100
 rem   build_and_run.bat --tiles 190 --surface-3d --artifact --calibration <recording_session_*.json>
+rem   build_and_run.bat --tiles 1 --surface-debug
 rem   build_and_run.bat --help
 rem Override QT_DIR or VCVARS when Qt or Visual Studio is installed elsewhere.
 setlocal
