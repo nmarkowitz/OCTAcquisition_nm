@@ -140,6 +140,23 @@ static U32 systemId = 1;       // One-based Alazar chassis/system identifier.
 static U32 boardId = 1;        // One-based board identifier within the selected system.
 static HANDLE boardHandle = NULL; // Non-owning ATS SDK handle returned for `systemId`/`boardId`.
 static U32 bytesPerBuffer = 0; // Total bytes transferred by one posted interleaved DMA buffer.
+// Size of the buffers currently held in BufferArray (0 when none are held). The ring is kept for
+// the whole recording session and reused by every tile re-arm while the size is unchanged.
+static U32 allocatedBytesPerBuffer = 0;
+
+/// Returns every ATS DMA allocation in BufferArray to the board allocator and empties the ring.
+static void FreeDmaBuffers()
+{
+    for (U32 bufferIndex = 0; bufferIndex < BUFFER_COUNT; bufferIndex++)
+    {
+        if (BufferArray[bufferIndex] != NULL)
+        {
+            AlazarFreeBufferU16(boardHandle, BufferArray[bufferIndex]);
+            BufferArray[bufferIndex] = NULL;
+        }
+    }
+    allocatedBytesPerBuffer = 0;
+}
 
 static const double TTL_TIMEBASE_HZ = 100e6; // NI counter source frequency: 100 million ticks/second.
 static const double TTL_INV_TIMEBASE = 1.0 / TTL_TIMEBASE_HZ; // Seconds represented by one tick.
@@ -1146,8 +1163,18 @@ void SweptSourceDigitizer::DoStartUp()
 
     U32 bufferIndex; // Zero-based slot used while allocating and posting the 16-buffer DMA ring.
     BOOL success = TRUE; // Tracks ATS setup independently of DAQmx's error value.
+
+    // During a recording session every tile re-arm runs DoStartUp again. Reuse the ring the
+    // previous tile allocated when its size still matches; otherwise free it before allocating,
+    // so each re-arm can never leak a full set of DMA buffers.
+    bool reuseBuffers = (allocatedBytesPerBuffer == bytesPerBuffer);
+    for (bufferIndex = 0; bufferIndex < BUFFER_COUNT && reuseBuffers; bufferIndex++)
+        reuseBuffers = (BufferArray[bufferIndex] != NULL);
+    if (!reuseBuffers)
+        FreeDmaBuffers();
+
     // Allocate each DMA buffer through the ATS SDK so it meets the board's transfer requirements.
-    for (bufferIndex = 0; (bufferIndex < BUFFER_COUNT) && success; bufferIndex++)
+    for (bufferIndex = 0; (bufferIndex < BUFFER_COUNT) && success && !reuseBuffers; bufferIndex++)
     {
         // Store the SDK-owned allocation in the corresponding reusable ring slot.
         BufferArray[bufferIndex] = (U16 *)AlazarAllocBufferU16(boardHandle, bytesPerBuffer);
@@ -1158,6 +1185,10 @@ void SweptSourceDigitizer::DoStartUp()
             success = FALSE;
         }
     }
+    if (!reuseBuffers && success)
+        allocatedBytesPerBuffer = bytesPerBuffer;
+    qDebug() << (reuseBuffers ? "Reusing" : "Allocated") << BUFFER_COUNT << "DMA buffers of"
+             << bytesPerBuffer << "bytes";
 
     // Configure asynchronous capture only when every required host DMA buffer exists.
     if (success)
@@ -2218,8 +2249,9 @@ void SweptSourceDigitizer::DoStop()
         emit Error(resetError);
     }
 
-    // Keep DMA buffers alive while a recording still owns their data.
-    // A recorder may still reference acquisition data; defer DMA freeing until its cleanup slot.
+    // While recording, keep the DMA ring for the next tile's re-arm, which reuses it; it is freed
+    // by PostRecordingCleanUp() when the recording session ends. Consumers never see DMA memory:
+    // DoRun copies every frame into the DataSource ring before emitting it.
     if (!m_bRecording)
         DisposeCameraBuffer();
 }
@@ -2231,19 +2263,8 @@ void SweptSourceDigitizer::DisposeCameraBuffer()
     QElapsedTimer et; // Monotonic diagnostic timer for the complete 16-buffer release.
     // Start timing immediately before visiting the ring.
     et.start();
-    // Free all memory allocated
-    // Inspect every ring slot because allocation may have failed partway through startup.
-    for (U32 bufferIndex = 0; bufferIndex < BUFFER_COUNT; bufferIndex++)
-    {
-        // Only pass live SDK allocations back to the board allocator.
-        if (BufferArray[bufferIndex] != NULL)
-        {
-            // Release the board-compatible allocation associated with this board handle.
-            AlazarFreeBufferU16(boardHandle, BufferArray[bufferIndex]);
-            // Null the slot so repeated cleanup cannot double-free the same memory.
-            BufferArray[bufferIndex] = NULL;
-        }
-    }
+    // Free every live slot; allocation may have failed partway through startup.
+    FreeDmaBuffers();
     m_prevOpt.active_source0 = false; // Force later channel-A startup to rebuild allocation state.
     m_prevOpt.active_source1 = false; // Force the same re-evaluation for channel B.
     m_bRecording = false; // Record that no recorder should still own these DMA-backed data.
