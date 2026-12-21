@@ -176,20 +176,19 @@ void DataProcessor::Reallocate()
         if (m_bOutputComplex)
         {
             Profile = (float*) fftwf_malloc( sizeof(float) * (N / 2) * (m_bOutputCombinedOnly ? M*5/2 : M*7/2));
-            m_outBuffer = new float[N/2*(m_bOutputCombinedOnly ? M*5/2 : M*7/2)];
         }
         else
         {
             Profile = (float*) fftwf_malloc( sizeof(float) * (N / 2) * (m_bOutputCombinedOnly ? M/2 : M*3/2));
-            m_outBuffer = new float[N/2*(m_bOutputCombinedOnly ? M/2 : M*3/2)];
         }
     }
     else
     {
         Profile = (float*) fftwf_malloc( sizeof(float) * (N / 2) * (m_bOutputComplex?M*3:M) );
-        m_outBuffer = new float[N/2*(m_bOutputComplex?M*3:M)];
     }
 
+    // One output allocation per call. It is sized for the full (not combined-only) layout, as the
+    // buffer that was actually used always has been; an earlier duplicate allocation leaked here.
     if (m_bOutputComplex)
         m_outBuffer = new float[N/2*(m_bDualSource?M*7/2:M*3)];
     else
