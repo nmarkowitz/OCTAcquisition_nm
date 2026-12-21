@@ -70,13 +70,16 @@ DataRecorder::DataRecorder(QObject *parent) : QObject(parent),
     m_dataFocus2(NULL),
     m_bSecondAngle(false),
     m_bSaveCroppedByFocus(false),
+    m_bAcceptMapFrames(false),
     m_bOutputFocus(false)
 {
     // Queue physical writer closure through a signal so it runs with this object's thread affinity.
     connect(this, SIGNAL(StopRequested()), SLOT(DoClose()));
     // Start the fixed map-processing pool once; processors are assigned round-robin later.
+    // High priority, like the processing threads, so map building keeps up during acquisition
+    // instead of accumulating whole-tile volumes in memory.
     for (int i = 0; i < PROCESSOR_THREAD_NUM; i++)
-        m_threadMapProcessor[i].start();
+        m_threadMapProcessor[i].start(QThread::HighPriority);
 }
 
 /// Stops output, joins every processing thread, and releases processors/focus arrays.
@@ -214,12 +217,26 @@ void DataRecorder::Start()
             }
         }
     }
+    {
+        QMutexLocker locker(&m_mutex);
+        m_bAcceptMapFrames = true; // Feed this recording's frames to its MapProcessor.
+    }
     m_bRecording = true; // Permit `WriteFrame()` to send data to the selected writer.
 }
 
 /// Stops accepting frames, updates final metadata, and requests asynchronous writer closure.
 void DataRecorder::Stop()
 {
+    // End map intake for this recording. A volume that is still missing frames now will never
+    // receive them, so finish it with those frames blank; otherwise its whole-tile buffers would
+    // stay allocated until the application exits.
+    {
+        QMutexLocker locker(&m_mutex);
+        m_bAcceptMapFrames = false;
+        foreach (MapProcessor* mp, m_mapProcessors)
+            mp->RequestFinish();
+    }
+
     // Finalize the recorded frame dimension before closing an open NIfTI file.
     if (m_niftiWriter.IsOpen())
     {
@@ -449,6 +466,9 @@ void DataRecorder::FillBuffer(const float *data, int data_size, int frame_number
 {
     static qlonglong ncounter = 0; // Persistent round-robin assignment counter for worker threads.
     QMutexLocker locker(&m_mutex); // Protect processor creation, lookup, and frame submission.
+    // Ignore frames that arrive after Stop(): their volume has been finished without them.
+    if (!m_bAcceptMapFrames)
+        return;
     // Create exactly one processor the first time a frame from this scan identifier arrives.
     if (!m_mapProcessors.contains(scan_id))
     {
@@ -472,6 +492,8 @@ void DataRecorder::FillBuffer(const float *data, int data_size, int frame_number
         connect(mp, SIGNAL(VolumeProcessed(qlonglong)), SLOT(OnVolumeProcessed(qlonglong)), Qt::QueuedConnection);
         connect(mp, SIGNAL(Error(QString)), SIGNAL(Error(QString)));
         connect(mp, SIGNAL(MapsSaved(QStringList,qlonglong)), SIGNAL(MapsSaved(QStringList)));
+        connect(mp, SIGNAL(FramesMissing(QString,int,qlonglong)),
+                SIGNAL(MapFramesMissing(QString,int)));
         connect(mp, SIGNAL(MapsSaved(QStringList,qlonglong)), SLOT(OnMapSaved(QStringList,qlonglong))); //, Qt::QueuedConnection);
         //connect(mp, SIGNAL(SurfaceFindingDataAvailable(const float*,int,int,int)), SIGNAL(SurfaceFindingDataAvailable(const float*,int,int,int)));
         connect(mp, SIGNAL(SurfaceFindingDataAvailable(QVector<float>,int,int,int)),

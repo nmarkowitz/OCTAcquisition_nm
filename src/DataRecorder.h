@@ -64,6 +64,9 @@ signals:
     //void SurfaceFindingDataAvailable(const float* data, int nsize, int offset, int depth); // Relays surface results.
     void SurfaceFindingDataAvailable(const QVector<float>& data, int nsize, int offset, int depth); // Relays surface results.
     void MapsSaved(const QStringList& filenames); // Publishes derived map paths.
+    /// A processed volume's maps were written with `missingFrames` frames left blank because those
+    /// frames never reached the recorder (for example, dropped by overloaded processing).
+    void MapFramesMissing(const QString& filename, int missingFrames);
     void StopRequested(); // Queues writer closure onto this recorder object's thread.
 
 public slots:
@@ -155,6 +158,7 @@ private:
     QMutex m_mutex; // Protects map-processor map and write-queue ownership.
 
     QMap<qlonglong, MapProcessor*> m_mapProcessors; // Owns one asynchronous processor per scan ID.
+    bool m_bAcceptMapFrames; // Guarded by m_mutex: FillBuffer feeds MapProcessors only while true.
     QThread m_threadMapProcessor[PROCESSOR_THREAD_NUM]; // Fixed processing worker pool.
     QList<MapProcessor*> m_processorWriteQueue; // Legacy serialization queue for map-file writes.
 

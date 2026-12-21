@@ -127,7 +127,7 @@ MapProcessor::MapProcessor(QObject* parent)
     : QObject(parent), m_dataAIP(NULL), m_dataMIP(NULL), m_dataOrientation(NULL),
       m_dataRetardance(NULL), m_dataFocus(NULL), m_dataSurfaceFinding(NULL), m_dataCropped3D(NULL),
       m_dataCropped3DFocus(NULL), m_bSurfaceFinding3D(false), m_dataSurface3D(NULL),
-      m_nFramesReceived(0)
+      m_nFramesReceived(0), m_bFinishRequested(false)
 {
     // Queue frame processing onto this object's worker thread so the recorder thread only copies
     // the input and never performs expensive projection or polarization calculations itself.
@@ -136,6 +136,9 @@ MapProcessor::MapProcessor(QObject* parent)
     // Route save requests through Qt's thread-aware signal delivery. Calls made on the worker
     // thread execute directly; calls arriving from another thread are queued to this object.
     connect(this, SIGNAL(MapSavingRequested()), SLOT(DoWriteProcessedMaps()));
+
+    // Queued, so it runs after every ProcessFrame already queued for frames that did arrive.
+    connect(this, SIGNAL(FinishRequested()), SLOT(FinishIncomplete()), Qt::QueuedConnection);
 }
 
 /// Releases every frame, map, focus, and cropped-volume allocation owned by this processor.
@@ -164,6 +167,8 @@ void MapProcessor::Allocate(int nx, int ny, int nz, int data_size)
     m_nCounter = 0;
     m_nFramesReceived = 0;
     m_nDataSize = data_size;
+    m_bFinishRequested = false;
+    m_frameFilled = QVector<char>(m_nFrames, 0);
 
     // Allocate one independently owned frame buffer per expected Y position. `FillFrame()` copies
     // into these buffers, and `ProcessFrame()` deletes each buffer after consuming it.
@@ -274,11 +279,49 @@ void MapProcessor::Release()
 /// performs no bounds or duplicate-delivery check before indexing `m_buffers`.
 void MapProcessor::FillFrame(int nframe, const float* data)
 {
+    // After RequestFinish() the missing frames are being processed as zeros; a late or duplicate
+    // frame must not touch buffers that the worker thread now owns or has already freed.
+    if (m_bFinishRequested || nframe < 0 || nframe >= m_nFrames || m_frameFilled[nframe])
+        return;
+
     // Copy synchronously because the upstream DataRecorder does not transfer input ownership.
     memcpy(m_buffers[nframe], data, sizeof(float) * m_nDataSize);
+    m_frameFilled[nframe] = 1;
 
     // Queue the expensive calculations on this object's worker thread after the copy is complete.
     emit FrameDataReady(nframe);
+}
+
+void MapProcessor::RequestFinish()
+{
+    if (m_bFinishRequested)
+        return;
+    m_bFinishRequested = true;
+    emit FinishRequested();
+}
+
+/// Processes every frame that never arrived as a zero frame, so the volume completes: its maps
+/// are written with those frames blank and VolumeProcessed releases this processor. Runs on the
+/// worker thread after all ProcessFrame calls queued for frames that did arrive.
+void MapProcessor::FinishIncomplete()
+{
+    QList<int> missing;
+    for (int frameIndex = 0; frameIndex < m_frameFilled.size(); ++frameIndex)
+        if (!m_frameFilled[frameIndex])
+            missing << frameIndex;
+    if (missing.isEmpty())
+        return; // Every frame arrived; normal processing completes the volume.
+
+    qWarning() << "Map volume" << m_scanId << "finished with" << missing.size()
+               << "of" << m_nFrames << "frames missing:" << m_strFilename;
+    emit FramesMissing(m_strFilename, missing.size(), m_scanId);
+
+    foreach (int frameIndex, missing)
+    {
+        memset(m_buffers[frameIndex], 0, sizeof(float) * m_nDataSize);
+        m_frameFilled[frameIndex] = 1;
+        ProcessFrame(frameIndex);
+    }
 }
 
 /// Requests writing of all completed map and crop arrays.

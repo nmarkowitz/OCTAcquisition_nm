@@ -2,6 +2,7 @@
 #define MAPPROCESSOR_H
 
 #include <QObject>
+#include <QVector>
 #include "NiftiWriter.h"
 #include "SurfaceFinder.h"
 
@@ -57,6 +58,10 @@ public:
     void Release();
     void FillFrame(int nframe, const float* data);
     void SetFocusSettings(const QVariantMap& map, float* focus_data);
+    // Ends frame intake for this volume: later FillFrame calls are ignored, and every frame that
+    // never arrived is processed as zeros on the worker thread so the maps are still written and
+    // this processor is released. Call from the thread that calls FillFrame, or serialized with it.
+    void RequestFinish();
 
 signals:
     void FrameDataReady(int nframe);
@@ -65,6 +70,10 @@ signals:
     void MapsSaved(const QStringList& filenames, qlonglong m_scanId);
     void MapSavingRequested();
     void SurfaceFindingDataAvailable(const QVector<float>&, int, int, int);
+    // Queues FinishIncomplete() onto the worker thread.
+    void FinishRequested();
+    // The volume was finished with `missingFrames` frames left blank (zeros).
+    void FramesMissing(const QString& filename, int missingFrames, qlonglong scan_id);
 
 public slots:
     void WriteProcessedMaps();
@@ -72,6 +81,7 @@ public slots:
 private slots:
     void ProcessFrame(int nframe);
     void DoWriteProcessedMaps();
+    void FinishIncomplete();
 
 private:
     float*  m_dataFocus;
@@ -79,6 +89,8 @@ private:
     QList<float*>   m_listMIP;
     float*  m_dataSurface3D;
     int     m_nFramesReceived;
+    QVector<char> m_frameFilled; // Per frame: FillFrame has copied data into m_buffers.
+    bool    m_bFinishRequested;  // Set by RequestFinish(); later frames are ignored.
 };
 
 #endif // MAPPROCESSOR_H
