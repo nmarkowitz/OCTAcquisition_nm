@@ -213,6 +213,7 @@ private:
     QString m_recordingManifestPath; // One stable JSON path shared by every file in a Record session.
     QVariantList m_recordingSessionUnits; // Per-tile settings retained while rewriting the one JSON.
     QMap<QString, QVariantMap> m_pendingFileMappings; // CSV metadata keyed by original data path.
+    QMap<QString, QStringList> m_pendingFileFlags; // filenames.csv flags waiting for their row.
 
     bool m_b3DFocusing; // True while the 3D focus-finding workflow is active.
     bool m_bAutoTransferData; // True when saved files should be sent automatically.
@@ -233,6 +234,11 @@ private:
     void WriteTileStats();
     /// Shows one non-blocking warning per recording session.
     void WarnOncePerSession(const QString& message);
+    /// Records a problem with a data file in filenames.csv's `flags` column: added to the file's
+    /// row when it is logged, or to the existing row when the file was already logged.
+    void FlagRecordingFile(const QString& filename, const QString& flag);
+    /// filenames.csv / pending-mapping key of a data file: lower-case absolute path without `.gz`.
+    static QString RecordingFileKey(const QString& filename);
 
     QString m_strLastProcessedVolume; // Newest saved processed volume of the session, for viewing.
     bool m_bSessionWarningShown; // The once-per-session data-loss warning has been shown.
@@ -242,6 +248,8 @@ private:
     qint64 m_nTileSourceStoppedMs; // Tile time at which the source stopped, or -1.
     qlonglong m_nTileNumber; // Spectral sequence number of the tile.
     QString m_strTileFile; // Absolute path of the tile's main output (raw if recorded).
+    QString m_strTileRawFile; // The tile's spectral output path; empty when not recorded.
+    QString m_strTileProcessedFile; // The tile's processed output path; empty when not recorded.
 };
 
 #endif // MAINWINDOW_H: prevent duplicate orchestration declarations.

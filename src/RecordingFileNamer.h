@@ -30,6 +30,7 @@ struct FileNameMappingRow
     int tile; // One-based tile within the tiling; zero when unknown.
     QString dateTime; // UTC ISO-8601 creation time of the completed file.
     QString json; // Recording-session JSON filename, when JSON output is enabled.
+    QString flags; // Problems found while recording this file, ';'-separated; empty when none.
 };
 
 /// Last tile recorded in filenames.csv, used to resume after Stop or an application restart.
@@ -110,11 +111,20 @@ public:
     static RecordedTilePosition FindLastRecordedPosition(const QString& datasetDirectory);
 
     /// Atomically adds or replaces (by `rawName`) one row of filenames.csv.
-    /// Older CSV layouts are migrated to `rawname,descname,number,slice,acq,tile,datetime,json`.
+    /// Older CSV layouts are migrated to `rawname,descname,number,slice,acq,tile,datetime,json,flags`.
     /// @return True after the mapping is safely committed; false without replacing the old CSV.
     static bool UpdateFileNameMapping(const QString& datasetDirectory,
                                       const FileNameMappingRow& row,
                                       QString* error = 0);
+
+    /// Adds `flags` (';'-separated) to the `flags` column of an existing row, matched by raw name
+    /// with or without a trailing `.gz`. Flags already present are not repeated.
+    /// @return False when the CSV could not be read or written; `*found` says whether the row exists.
+    static bool AddFileFlags(const QString& datasetDirectory, const QString& rawName,
+                             const QString& flags, bool* found = 0, QString* error = 0);
+
+    /// Merges two ';'-separated flag lists, keeping the first list's order and dropping repeats.
+    static QString MergeFlags(const QString& existing, const QString& added);
 
 private:
     /// Splits, trims, and removes empty acquisition labels from the Settings text field.

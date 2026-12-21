@@ -15,7 +15,8 @@ namespace
 {
 // Column order written by UpdateFileNameMapping; older layouts are migrated to it.
 const QStringList kCsvColumns = QStringList()
-    << "rawname" << "descname" << "number" << "slice" << "acq" << "tile" << "datetime" << "json";
+    << "rawname" << "descname" << "number" << "slice" << "acq" << "tile" << "datetime" << "json"
+    << "flags";
 
 /// Value of a named column, or empty when the column or field is absent.
 QString Field(const QStringList& header, const QStringList& row, const QString& column)
@@ -442,32 +443,43 @@ bool RecordingFileNamer::UpdateFileNameMapping(const QString& datasetDirectory,
     if (!ReadCsv(csvFileName, &header, &existingRows, error))
         return false;
 
-    // Retain every other completed-file row, migrated to the current columns by name, but replace
-    // the current file's row during a retry.
+    // The new row's fields, escaped for CSV.
+    const QStringList fields = QStringList()
+        << row.rawName << row.descName << NumberField(row.number) << NumberField(row.slice)
+        << row.acq << NumberField(row.tile) << row.dateTime << row.json << row.flags;
+    QStringList escapedRow;
+    foreach (const QString& value, fields)
+        escapedRow << EscapeCsvField(value);
+    const QByteArray newLine = escapedRow.join(",").toUtf8() + "\r\n";
+
+    // Retain every other completed-file row, migrated to the current columns by name. A row for
+    // the same file (a retry, or added flags) is replaced where it stands, keeping the order.
     QByteArray output = kCsvColumns.join(",").toUtf8() + "\r\n";
+    bool replaced = false;
     foreach (const QStringList& existingRow, existingRows)
     {
         const QString existingName = RawNameField(header, existingRow);
-        if (existingName.isEmpty() ||
-            existingName.compare(row.rawName, Qt::CaseInsensitive) == 0)
+        if (existingName.isEmpty())
             continue;
-        QStringList fields;
-        fields << existingName;
+        if (existingName.compare(row.rawName, Qt::CaseInsensitive) == 0)
+        {
+            if (!replaced)
+                output += newLine;
+            replaced = true;
+            continue;
+        }
+        QStringList existingFields;
+        existingFields << existingName;
         for (int column = 1; column < kCsvColumns.size(); ++column)
-            fields << Field(header, existingRow, kCsvColumns[column]);
+            existingFields << Field(header, existingRow, kCsvColumns[column]);
         QStringList escaped;
-        foreach (const QString& value, fields)
+        foreach (const QString& value, existingFields)
             escaped << EscapeCsvField(value);
         output += escaped.join(",").toUtf8() + "\r\n";
     }
 
-    const QStringList fields = QStringList()
-        << row.rawName << row.descName << NumberField(row.number) << NumberField(row.slice)
-        << row.acq << NumberField(row.tile) << row.dateTime << row.json;
-    QStringList escaped;
-    foreach (const QString& value, fields)
-        escaped << EscapeCsvField(value);
-    output += escaped.join(",").toUtf8() + "\r\n";
+    if (!replaced)
+        output += newLine;
 
     QSaveFile outputFile(csvFileName);
     // Write explicit CRLF bytes so the CSV is identical across Qt platform text translations.
@@ -484,6 +496,62 @@ bool RecordingFileNamer::UpdateFileNameMapping(const QString& datasetDirectory,
             *error = QString("Could not commit filename mapping %1: %2")
                          .arg(csvFileName, outputFile.errorString());
         return false;
+    }
+    return true;
+}
+
+QString RecordingFileNamer::MergeFlags(const QString& existing, const QString& added)
+{
+    QStringList merged;
+    foreach (const QString& flag, (existing + ";" + added).split(';', Qt::SkipEmptyParts))
+    {
+        const QString trimmed = flag.trimmed();
+        if (!trimmed.isEmpty() && !merged.contains(trimmed))
+            merged << trimmed;
+    }
+    return merged.join(";");
+}
+
+bool RecordingFileNamer::AddFileFlags(const QString& datasetDirectory, const QString& rawName,
+                                      const QString& flags, bool* found, QString* error)
+{
+    if (found)
+        *found = false;
+    const QString csvFileName = QDir(datasetDirectory).filePath("filenames.csv");
+    if (!QFile::exists(csvFileName))
+        return true; // Nothing logged yet, so there is no row to flag.
+    QStringList header;
+    QList<QStringList> rows;
+    if (!ReadCsv(csvFileName, &header, &rows, error))
+        return false;
+
+    // Compressed files are logged as .nii.gz; match either spelling.
+    QString wanted = rawName;
+    if (wanted.endsWith(".gz", Qt::CaseInsensitive))
+        wanted.chop(3);
+    foreach (const QStringList& fields, rows)
+    {
+        QString name = RawNameField(header, fields);
+        QString bare = name;
+        if (bare.endsWith(".gz", Qt::CaseInsensitive))
+            bare.chop(3);
+        if (bare.compare(wanted, Qt::CaseInsensitive) != 0)
+            continue;
+
+        // Rebuild the row from its named columns and rewrite it with the merged flags.
+        FileNameMappingRow row;
+        row.rawName = name;
+        row.descName = Field(header, fields, "descname");
+        row.number = Field(header, fields, "number").toLongLong();
+        row.slice = Field(header, fields, "slice").toInt();
+        row.acq = Field(header, fields, "acq");
+        row.tile = Field(header, fields, "tile").toInt();
+        row.dateTime = Field(header, fields, "datetime");
+        row.json = Field(header, fields, "json");
+        row.flags = MergeFlags(Field(header, fields, "flags"), flags);
+        if (found)
+            *found = true;
+        return UpdateFileNameMapping(datasetDirectory, row, error);
     }
     return true;
 }

@@ -30,12 +30,20 @@ tiles of the first acquisition label (normal) followed by N2 tiles of the second
 `grid_size_y_tilted`), and the labels must be keys of its `acquisition_mosaic_map`.
 
 `filenames.csv` gets one row per completed file:
-`rawname,descname,number,slice,acq,tile,datetime,json`. `descname` is the File Name
+`rawname,descname,number,slice,acq,tile,datetime,json,flags`. `descname` is the File Name
 Template expanded for that tile, for example
 `sub-I58_slab-01_acq-{acq}_tile-{tile:05d}_slice-{slice:04d}_OCT` gives
 `sub-I58_slab-01_acq-normal0deg_tile-00001_slice-0001_OCT.nii`. It is a label for
 finding raw files later; no file with that name is written. `{slice}` is the slice
 number (it used to be an alias for `{tile}`).
+
+`flags` is empty for a clean file. Otherwise it lists, separated by `;`, what went
+wrong while recording it: `ring_overrun` (frames reused in the ring buffer before they
+were written; both files of the tile), `processing_dropped_frames` (processing skipped
+frames; processed file) or `map_frames_missing` (its maps were written with blank
+frames; processed file). `map_frames_missing` can be added after the row was first
+written, because maps finish later. Older `filenames.csv` files gain the empty column
+on the next write.
 
 Each manual Record continues after the last tile in `filenames.csv`, including after
 Stop, an application restart, or deleted spectral files. **Start at Slice** (with
@@ -53,6 +61,7 @@ Each recorded tile also appends one row to `tile_stats.csv` in the dataset folde
 - `private_memory_mib` is OCT.exe's private memory. It should stay flat over a run; a steady climb points to a leak.
 - `ring_overruns` counts frames whose ring slot was reused before a recorder wrote them, and `processing_dropped_frames` counts frames processing skipped when overloaded. Both should be 0; the first nonzero value in a session shows one warning.
 - A tile whose maps were written with missing frames left blank also shows that warning once per session.
+- The same problems are flagged per file in the `flags` column of `filenames.csv`.
 
 `testing/write_benchmark/build_and_run.bat --output-dir <acquisition drive folder>` measures the same numbers with synthetic frames and no hardware.
 

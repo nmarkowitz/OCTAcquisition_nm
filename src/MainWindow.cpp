@@ -613,10 +613,7 @@ void MainWindow::LogCompletedRecordingFile(const QString& filename)
         return;
 
     // Compression replaces `.nii` with `.nii.gz`; normalize it back to the reserved source path.
-    QString mappingKey = QDir::cleanPath(QFileInfo(filename).absoluteFilePath());
-    if (mappingKey.endsWith(".nii.gz", Qt::CaseInsensitive))
-        mappingKey.chop(3);
-    mappingKey = mappingKey.toLower();
+    const QString mappingKey = RecordingFileKey(filename);
 
     if (m_pendingFileMappings.contains(mappingKey))
     {
@@ -642,6 +639,8 @@ void MainWindow::LogCompletedRecordingFile(const QString& filename)
         row.tile = mapping.value("tile", 0).toInt();
         row.dateTime = creationTime.toUTC().toString(Qt::ISODateWithMs);
         row.json = mapping.value("json").toString();
+        // Problems found while this file was recorded (see FlagRecordingFile).
+        row.flags = m_pendingFileFlags.take(mappingKey).join(";");
 
         QString mappingError;
         if (!RecordingFileNamer::UpdateFileNameMapping(
@@ -843,9 +842,38 @@ void MainWindow::OnRecordingSessionEnded()
 void MainWindow::OnMapFramesMissing(const QString& filename, int missingFrames)
 {
     qWarning() << "Maps for" << filename << "are missing" << missingFrames << "frames";
+    FlagRecordingFile(filename, "map_frames_missing");
     WarnOncePerSession(QString("Maps for %1 were written with %2 blank frames. "
                                "See tile_stats.csv for later tiles.")
                            .arg(QFileInfo(filename).fileName()).arg(missingFrames));
+}
+
+QString MainWindow::RecordingFileKey(const QString& filename)
+{
+    QString key = QDir::cleanPath(QFileInfo(filename).absoluteFilePath());
+    if (key.endsWith(".nii.gz", Qt::CaseInsensitive))
+        key.chop(3);
+    return key.toLower();
+}
+
+/// Adds a flag for a data file to filenames.csv.
+/// @param filename Data file path (raw or processed, with or without `.gz`).
+/// @param flag Short problem name, e.g. `ring_overrun`.
+void MainWindow::FlagRecordingFile(const QString& filename, const QString& flag)
+{
+    const QString key = RecordingFileKey(filename);
+    // Not logged yet: the flag goes into the row when LogCompletedRecordingFile writes it.
+    if (m_pendingFileMappings.contains(key))
+    {
+        if (!m_pendingFileFlags[key].contains(flag))
+            m_pendingFileFlags[key] << flag;
+        return;
+    }
+    // Already logged (map problems are found after the volume is saved): update its row.
+    QString error;
+    if (!RecordingFileNamer::AddFileFlags(QFileInfo(filename).absolutePath(),
+                                          QFileInfo(filename).fileName(), flag, 0, &error))
+        qWarning() << "Could not flag" << filename << "in filenames.csv:" << error;
 }
 
 /// Shows a non-blocking warning at most once per recording session.
@@ -905,6 +933,18 @@ void MainWindow::WriteTileStats()
         << activeMaps << ','
         << overruns << ','
         << dropped << '\n';
+
+    // Mark the tile's files in filenames.csv. A ring overrun can hit either stream; processing
+    // drops leave frames missing from the processed volume only.
+    if (overruns > 0)
+    {
+        if (!m_strTileRawFile.isEmpty())
+            FlagRecordingFile(m_strTileRawFile, "ring_overrun");
+        if (!m_strTileProcessedFile.isEmpty())
+            FlagRecordingFile(m_strTileProcessedFile, "ring_overrun");
+    }
+    if (dropped > 0 && !m_strTileProcessedFile.isEmpty())
+        FlagRecordingFile(m_strTileProcessedFile, "processing_dropped_frames");
 
     if (overruns > 0 || dropped > 0)
         WarnOncePerSession(QString("Tile %1 lost frames (%2 ring overruns, %3 dropped by "
@@ -1594,6 +1634,8 @@ void MainWindow::OnRecord(bool bManualStart)
     m_nTileSourceStoppedMs = -1;
     m_nTileNumber = nNum;
     m_strTileFile = recordsRaw ? spectralOutputPath : processedOutputPath;
+    m_strTileRawFile = recordsRaw ? spectralOutputPath : QString();
+    m_strTileProcessedFile = recordsProcessed ? processedOutputPath : QString();
     m_tileTimer.start();
     // If no preview scan exists, start acquisition now; external mode will wait for request LOW.
     // Clear the display's recording property after source completion.
