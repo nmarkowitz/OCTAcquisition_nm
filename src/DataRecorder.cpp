@@ -247,10 +247,15 @@ void DataRecorder::Stop()
     if (m_niftiWriter.IsOpen())
     {
         NiftiHeader h; // Temporary copy of the writer's current header.
-        // Read, update, and write back the actual number of frames received.
+        // Read, update, and write back the number of frames the file actually holds. Indexed
+        // writes cover frame 0 to FrameExtent()-1 (normally equal to the frames received).
         m_niftiWriter.GetHeader(&h);
-        h.dim[3] = m_nFrameCount;
+        const long long extent = m_niftiWriter.FrameExtent();
+        h.dim[3] = (h.dim[0] <= 3 && extent > 0) ? extent : m_nFrameCount;
         m_niftiWriter.UpdateHeader(h);
+        // The file was pre-sized for the whole tile; cut it down if the tile ended early.
+        if (extent > 0 && extent < m_nFrameTarget)
+            m_niftiWriter.TruncateToFrames(extent);
 
 //        if (m_nAScanRepeats == 1 && m_nBScanRepeats == 1)
 //        {

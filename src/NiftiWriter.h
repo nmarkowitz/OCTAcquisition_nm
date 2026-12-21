@@ -26,7 +26,16 @@ public:
 
     bool GetHeader(NiftiHeader* header);
 
+    // With nframe >= 0 the block is written at exactly that frame's position. On the first such
+    // write the file is pre-sized to the header's frame count, so the file system allocates the
+    // whole volume once; frames that never arrive stay zero.
     bool WriteDataBlock(const void* buffer_in, long long nsize, int nframe = -1);
+
+    // Number of frames covered by indexed writes: highest frame index written plus one.
+    long long FrameExtent() const { return m_nFrameExtent; }
+
+    // Cuts a pre-sized file down to nFrames frames (used when a tile ends early).
+    bool TruncateToFrames(long long nFrames);
 
     bool UpdateHeader(NiftiHeader& header);
 
@@ -37,6 +46,13 @@ public:
 private:
     NiftiImage*		m_image;
     znzFile			m_fp;
+    long long m_nExpectedFrames; // Header frame count at Open, used to pre-size the file.
+    long long m_nFrameBytes;     // Size of one indexed frame; 0 until the first indexed write.
+    long long m_nFrameExtent;    // Highest indexed frame written plus one.
+    long long m_nFilePos;        // Known stream position after the last indexed write, or -1.
+
+    // Sets the file's length without writing the bytes in between.
+    bool SetFileLength(long long length);
 };
 
 #endif // NIFTIWRITER_H
