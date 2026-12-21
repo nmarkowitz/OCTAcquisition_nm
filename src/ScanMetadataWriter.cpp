@@ -3,6 +3,7 @@
 /// only source identity, reconstructed geometry, the exact live spectral calibration, and the
 /// settings required to reproduce AIP/MIP en-face projections.
 #include "ScanMetadataWriter.h"
+#include "SurfaceFinder.h"
 
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -57,15 +58,17 @@ QJsonObject EnFaceSettings(const QVariantMap& settings, int processedDepth,
 
     if (useSurfaceFinding)
     {
-        // These constants are the active SurfaceFind2D and MapProcessor parameters.
-        enFace["surface_search_start_pixel"] = 10;
-        enFace["surface_search_end_pixel"] = 700;
-        enFace["surface_refinement_range_pixels"] =
-            settings.value("SecondAngle").toBool() ? 100 : 250;
+        // The same parameters MapProcessor passes to the surface finder for this recording.
+        const SurfaceParams surface =
+            SurfaceParams::ForAcquisition(processedDepth, settings.value("SecondAngle").toBool());
+        enFace["surface_search_start_pixel"] = surface.searchStart;
+        enFace["surface_search_end_pixel"] = surface.searchEnd;
+        enFace["surface_refinement_range_pixels"] = surface.refineRange;
         const bool surface3D = settings.value("SurfaceFinding3D").toBool();
         enFace["surface_finding_method"] = surface3D ? "SurfaceFind3D_tile" : "SurfaceFind2D_bscan";
-        enFace["surface_smoothing_window_pixels"] = surface3D ? 10 : 5;
-        enFace["surface_median_filter_width_pixels"] = 40;
+        enFace["surface_smoothing_window_pixels"] =
+            surface3D ? surface.smoothingWidth3D : surface.smoothingWidth2D;
+        enFace["surface_median_filter_width_pixels"] = surface.medianWidth;
         enFace["surface_median_filter_axes"] = surface3D ? "x,y" : "x";
         enFace["surface_offset_pixels"] = settings.value("SurfaceFindingOffset").toInt();
         enFace["projection_depth_pixels"] = settings.value("SurfaceFindingDepth").toInt();

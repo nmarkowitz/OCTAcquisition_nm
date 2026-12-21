@@ -32,8 +32,7 @@ SOURCES += image_viewer_testing.cpp \
     $$SRC_DIR/QVTKWidget/QVTKPaintEngine.cxx \
     $$SRC_DIR/QVTKWidget/QVTKWidget.cxx \
     $$SRC_DIR/MapProcessor.cpp \
-    $$SRC_DIR/SurfaceFind2.cpp \
-    $$SRC_DIR/SurfaceFind3.cpp \
+    $$SRC_DIR/SurfaceFinder.cpp \
     $$SRC_DIR/NiftiWriter.cpp
 
 HEADERS += MjpegAviWriter.h \
@@ -45,8 +44,7 @@ HEADERS += MjpegAviWriter.h \
     $$SRC_DIR/QVTKWidget/QVTKPaintEngine.h \
     $$SRC_DIR/QVTKWidget/QVTKWidget.h \
     $$SRC_DIR/MapProcessor.h \
-    $$SRC_DIR/SurfaceFind2.h \
-    $$SRC_DIR/SurfaceFind3.h \
+    $$SRC_DIR/SurfaceFinder.h \
     $$SRC_DIR/NiftiWriter.h
 
 INCLUDEPATH += $$SRC_DIR \

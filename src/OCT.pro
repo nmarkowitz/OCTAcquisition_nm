@@ -68,8 +68,7 @@ SOURCES += main.cpp\
     DialogConnectServer.cpp \
     NiftiWriter2.cpp \
     DataTransferClient.cpp \
-    SurfaceFind2.cpp \
-    SurfaceFind3.cpp
+    SurfaceFinder.cpp
 
 HEADERS  += MainWindow.h \
     ImageProcessor.h \
@@ -130,8 +129,7 @@ HEADERS  += MainWindow.h \
     DialogConnectServer.h \
     NiftiWriter2.h \
     DataTransferClient.h \
-    SurfaceFind2.h \
-    SurfaceFind3.h
+    SurfaceFinder.h
 
 FORMS    += MainWindow.ui \
     PanelScanPattern.ui \

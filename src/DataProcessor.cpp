@@ -15,7 +15,6 @@
 #include <QFile>
 #include <QMutexLocker>
 #include <QDateTime>
-#include "SurfaceFind2.h"
 #include <QElapsedTimer>
 
 #ifndef PI

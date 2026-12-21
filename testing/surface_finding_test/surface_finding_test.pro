@@ -1,4 +1,4 @@
-# Console harness that runs the application's surface finding (src/SurfaceFind2.cpp) and map
+# Console harness that runs the application's surface finding (src/SurfaceFinder.cpp) and map
 # generation (src/MapProcessor.cpp) on recorded *_processed.nii volumes, or with --artifact on
 # volumes rebuilt from *_spectral.nii (ArtifactReconstruction.cpp).
 # Build with build_and_run.bat or from a Qt 5.15.2 MSVC 64-bit developer shell:
@@ -26,14 +26,12 @@ DEFINES += TESTING_DIR=\\\"$$clean_path($$PWD/..)\\\"
 SOURCES += surface_finding_test.cpp \
     ArtifactReconstruction.cpp \
     $$SRC_DIR/MapProcessor.cpp \
-    $$SRC_DIR/SurfaceFind2.cpp \
-    $$SRC_DIR/SurfaceFind3.cpp \
+    $$SRC_DIR/SurfaceFinder.cpp \
     $$SRC_DIR/NiftiWriter.cpp
 
 HEADERS += ArtifactReconstruction.h \
     $$SRC_DIR/MapProcessor.h \
-    $$SRC_DIR/SurfaceFind2.h \
-    $$SRC_DIR/SurfaceFind3.h \
+    $$SRC_DIR/SurfaceFinder.h \
     $$SRC_DIR/NiftiWriter.h
 
 INCLUDEPATH += $$SRC_DIR \

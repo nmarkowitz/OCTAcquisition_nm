@@ -325,9 +325,9 @@ int main(int argc, char* argv[])
     QCommandLineOption depthOption("depth", "SurfaceFindingDepth (default: application setting).", "n");
     QCommandLineOption offsetOption("offset", "SurfaceFindingOffset (default: application setting).", "n");
     QCommandLineOption surface3DOption("surface-3d",
-        "Use whole-tile surface finding (SurfaceFind3D). The overlay then appears only after the "
+        "Use whole-tile surface finding (FindSurfaceWholeTile). The overlay then appears only after the "
         "last replayed frame, as live (default: application setting SurfaceFinding3D).");
-    QCommandLineOption surface2DOption("surface-2d", "Use per-B-scan surface finding (SurfaceFind2D).");
+    QCommandLineOption surface2DOption("surface-2d", "Use per-B-scan surface finding (FindSurfacePerBScan).");
     QCommandLineOption noCompareOption("no-compare", "Skip comparison with *_processed.nii.");
     QCommandLineOption verboseOption("verbose", "Show the application's qDebug output.");
     parser.addOptions({outputOption, metadataOption, noMetadataOption, dispersionOption, sizeXOption,

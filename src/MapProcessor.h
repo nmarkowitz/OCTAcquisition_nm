@@ -3,6 +3,7 @@
 
 #include <QObject>
 #include "NiftiWriter.h"
+#include "SurfaceFinder.h"
 
 class MapProcessor : public QObject
 {
@@ -46,6 +47,8 @@ public:
     qlonglong   m_nCropped3DSize;
     qlonglong   m_nCropped3DFocusSize;
     QString     m_strFilename;
+    // Optional observer of surface-finding intermediate images (unset in the application).
+    SurfaceDebugSink m_surfaceDebugSink;
 
     NiftiWriter    m_mapWriter;
     NiftiHeader    m_niftiHeader;
