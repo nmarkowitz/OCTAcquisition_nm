@@ -44,6 +44,18 @@ once, for a new sample or a deliberate redo, and is cleared when recording start
 With tilings configured, a folder without tile positions in `filenames.csv` refuses
 to record until Start at Slice is set (1 for a new sample).
 
+## tile_stats.csv
+
+Each recorded tile also appends one row to `tile_stats.csv` in the dataset folder:
+`number,rawname,datetime,tile_time_s,write_lag_s,private_memory_mib,active_map_processors,ring_overruns,processing_dropped_frames`.
+
+- `tile_time_s` runs from Record (or re-arm) until every recorder has closed the tile; `write_lag_s` is the part after the source stopped (-1 if it never stopped first).
+- `private_memory_mib` is OCT.exe's private memory. It should stay flat over a run; a steady climb points to a leak.
+- `ring_overruns` counts frames whose ring slot was reused before a recorder wrote them, and `processing_dropped_frames` counts frames processing skipped when overloaded. Both should be 0; the first nonzero value in a session shows one warning.
+- A tile whose maps were written with missing frames left blank also shows that warning once per session.
+
+`testing/write_benchmark/build_and_run.bat --output-dir <acquisition drive folder>` measures the same numbers with synthetic frames and no hardware.
+
 This code is used alongside [Stages Software](https://github.com/CarolineMagnain/OCTStages) for movement of the sample.
 Experimental images can then be post processed using [Analysis Software](https://github.com/CarolineMagnain/OCTAnalysis).
 >This is the code currently in the PSTract instrument to aquire and process complex data.

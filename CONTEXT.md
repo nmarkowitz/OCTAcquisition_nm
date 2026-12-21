@@ -53,3 +53,15 @@ The tilted acquisition geometry, which uses a narrower refine range.
 **Recording session manifest**:
 The `recording_session_*.json` file that records the calibration and en-face settings used for a recording. It is a record for people and tools; opticstream does not read it.
 _Avoid_: metadata JSON, session JSON
+
+**Recording session**:
+The span from pressing Record until the tile limit is reached, Stop is pressed, or an error occurs; every TTL re-arm between tiles stays inside it. For preview, the span from Scan to Stop.
+_Avoid_: run, acquisition (when you mean the whole span)
+
+**Re-arm**:
+Starting the next tile's recording inside the same recording session, after the stage handshake.
+_Avoid_: restart
+
+**Ring overrun**:
+A frame whose ring-buffer slot was reused before a recorder wrote it, so the file got other data.
+_Avoid_: dropped frame (that is processing skipping a frame)
