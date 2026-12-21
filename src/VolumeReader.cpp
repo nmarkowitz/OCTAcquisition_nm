@@ -50,6 +50,11 @@ bool VolumeReader::Open(const char *filename)
     return (m_image != NULL);
 }
 
+void VolumeReader::Load(const QString& filename)
+{
+    emit VolumeLoaded(Open(qPrintable(filename)));
+}
+
 void VolumeReader::Close()
 {
     if (m_image)

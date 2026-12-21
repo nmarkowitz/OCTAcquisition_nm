@@ -20,6 +20,7 @@
 #include <QMessageBox>
 #include <QFileInfo>
 #include <QTimer>
+#include <QTextStream>
 #include "Global.h"
 #include "DataStructures.h"
 #include "ImaqConnector.h"
@@ -44,6 +45,7 @@
 #include "OCTClient.h"
 #include <QDateTime>
 #include "DialogConnectServer.h"
+#include "ProcessMemory.h"
 #include "DataTransferClient.h"
 #include "NiftiCompressionWorker.h"
 #include <QFile>
@@ -75,6 +77,10 @@ MainWindow::MainWindow(QWidget *parent) :
 {
     // Build the Designer widget tree and establish the initial visibility/layout of display controls.
     ui->setupUi(this);
+    m_bSessionWarningShown = false;
+    m_bTileStatsActive = false;
+    m_nTileSourceStoppedMs = -1;
+    m_nTileNumber = 0;
     ui->statusBar->hide();
     ui->widget1DView->hide();
     ui->widgetPhaseView->hide();
@@ -149,7 +155,8 @@ MainWindow::MainWindow(QWidget *parent) :
     // Create the frame-copy bridge on its own event-loop thread so source callbacks remain short.
     m_dataHandler = new DataStreamHandler;
     m_dataHandler->moveToThread(&m_threadDataHandler);
-    m_threadDataHandler.start();
+    // High priority like processing: every raw frame is copied here on its way to the recorder.
+    m_threadDataHandler.start(QThread::HighPriority);
     connect(m_dataHandler, SIGNAL(DisplayDataReady(const float*,int,int)), ui->widgetView, SLOT(OnDataReady(const float*,int,int)),
             Qt::ConnectionType(Qt::UniqueConnection | Qt::QueuedConnection));
 
@@ -180,7 +187,13 @@ MainWindow::MainWindow(QWidget *parent) :
     // Create the processed recorder and connect its Stopped signal to the TTL completion barrier.
     m_dataRecorder = new DataRecorder;
     m_dataRecorder->moveToThread(&m_threadDataRecorder);
-    m_threadDataRecorder.start();
+    // Recorders run at high priority like processing, so writing is not starved under load.
+    m_threadDataRecorder.start(QThread::HighPriority);
+    // Direct: runs on the recorder thread as each frame is handled, for ring-overrun detection.
+    connect(m_dataRecorder, &DataRecorder::FrameConsumed, m_dataHandler,
+            &DataStreamHandler::OnProcessedFrameConsumed, Qt::DirectConnection);
+    connect(m_dataRecorder, SIGNAL(MapFramesMissing(QString,int)),
+            SLOT(OnMapFramesMissing(QString,int)), Qt::QueuedConnection);
     connect(m_dataRecorder, SIGNAL(Error(QString)), SLOT(OnError(QString)),
             Qt::QueuedConnection);
     connect(m_dataRecorder, SIGNAL(Stopped()), SLOT(OnRecorderStopped()), Qt::QueuedConnection);
@@ -198,7 +211,9 @@ MainWindow::MainWindow(QWidget *parent) :
     // Create an independent raw recorder whose completion forms the barrier's second recorder input.
     m_rawdataRecorder = new DataRecorder;
     m_rawdataRecorder->moveToThread(&m_threadRawDataRecorder);
-    m_threadRawDataRecorder.start();
+    m_threadRawDataRecorder.start(QThread::HighPriority);
+    connect(m_rawdataRecorder, &DataRecorder::FrameConsumed, m_dataHandler,
+            &DataStreamHandler::OnRawFrameConsumed, Qt::DirectConnection);
     connect(m_rawdataRecorder, SIGNAL(Error(QString)), SLOT(OnError(QString)),
             Qt::QueuedConnection);
     connect(m_rawdataRecorder, SIGNAL(Stopped()), SLOT(OnRecorderStopped()), Qt::QueuedConnection);
@@ -231,6 +246,8 @@ MainWindow::MainWindow(QWidget *parent) :
     m_threadVolumeReader.start();
     connect(this, SIGNAL(SliceRequested(int,int)), m_volumeReader, SLOT(RequestSlice(int,int)));
     connect(m_volumeReader, SIGNAL(SliceDataReady(const char*,int,int)), ui->widgetView, SLOT(OnSliceDataReady(const char*)));
+    connect(this, SIGNAL(VolumeLoadRequested(QString)), m_volumeReader, SLOT(Load(QString)));
+    connect(m_volumeReader, SIGNAL(VolumeLoaded(bool)), SLOT(OnVolumeLoaded(bool)));
     connect(ui->sliderSliceNumber, SIGNAL(valueChanged(int)), SLOT(OnSliceNumberChanged(int)));
     connect(ui->spinBoxSliceNumber, SIGNAL(valueChanged(int)), SLOT(OnSliceNumberChanged(int)));
 
@@ -705,11 +722,12 @@ void MainWindow::On3DDataSaved(const QString &filename)
 {
     LogCompletedRecordingFile(filename);
 
-    // Load volume metadata before enabling 3D slice controls.
-    if (m_volumeReader->Open(qPrintable(filename)))
-    {
-        Update3DControls();
-    }
+    // The slice controls only need the last tile, and they are disabled while scanning. During an
+    // external TTL session, remember the volume and load it once when the session ends; otherwise
+    // load it now. Loading runs on the reader thread so it never delays the next tile's re-arm.
+    m_strLastProcessedVolume = filename;
+    if (!m_bExternalTtlSessionActive)
+        emit VolumeLoadRequested(filename);
     if ( (m_bAutoTransferData || m_clientFileTransfer->IsConnected()) && QFile::exists(filename))
     {
         m_clientFileTransfer->SendFiles(QStringList(filename));
@@ -794,6 +812,104 @@ void MainWindow::Update3DControls()
     ui->sliderSliceNumber->setRange(0, dim[nPlane]-1);
     ui->spinBoxSliceNumber->setRange(0, dim[nPlane]-1);
     OnSliceNumberChanged(dim[nPlane]/2);
+}
+
+/// Updates the slice controls once the reader thread has opened a saved volume.
+/// @param ok True when the volume opened successfully.
+void MainWindow::OnVolumeLoaded(bool ok)
+{
+    if (ok)
+        Update3DControls();
+}
+
+/// Ends a recording session: loads the last tile for the slice controls and releases the rings.
+void MainWindow::OnRecordingSessionEnded()
+{
+    // The slice controls were not refreshed during the session; load the last tile once.
+    if (!m_strLastProcessedVolume.isEmpty())
+    {
+        emit VolumeLoadRequested(m_strLastProcessedVolume);
+        m_strLastProcessedVolume.clear();
+    }
+
+    // Free the large raw/processed rings a little later, after queued frames have drained.
+    // The handler skips the release if a new scan has started in the meantime.
+    QTimer::singleShot(2000, m_dataHandler, SLOT(ReleaseBuffersIfStopped()));
+}
+
+/// Logs a map tile that was finished with blank frames.
+/// @param filename Recording file the maps belong to.
+/// @param missingFrames Number of frames that never arrived.
+void MainWindow::OnMapFramesMissing(const QString& filename, int missingFrames)
+{
+    qWarning() << "Maps for" << filename << "are missing" << missingFrames << "frames";
+    WarnOncePerSession(QString("Maps for %1 were written with %2 blank frames. "
+                               "See tile_stats.csv for later tiles.")
+                           .arg(QFileInfo(filename).fileName()).arg(missingFrames));
+}
+
+/// Shows a non-blocking warning at most once per recording session.
+/// @param message Text for the warning dialog.
+void MainWindow::WarnOncePerSession(const QString& message)
+{
+    if (m_bSessionWarningShown)
+        return;
+    m_bSessionWarningShown = true;
+    // A separate dialog keeps the shared error dialog's critical icon untouched.
+    QMessageBox* box = new QMessageBox(QMessageBox::Warning, "Recording warning", message,
+                                       QMessageBox::Ok, this, Qt::Tool);
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->setModal(false);
+    box->show();
+}
+
+/// Appends one row for the tile that just finished to tile_stats.csv in the dataset folder.
+/// Columns: tile number and file, tile and write times, private memory, maps still in
+/// progress, ring overruns and frames dropped by processing.
+void MainWindow::WriteTileStats()
+{
+    if (!m_bTileStatsActive)
+        return;
+    m_bTileStatsActive = false; // One row per tile, even if two Stopped signals arrive.
+
+    // Counters are taken (and reset) here so each row covers exactly one tile.
+    const int overruns = m_dataHandler->TakeOverrunCount();
+    const int dropped = m_dataProcessors->TakeDroppedFrameCount();
+    const int activeMaps = m_dataRecorder->ActiveMapProcessorCount();
+    const double memoryMiB = ProcessPrivateMemoryMiB();
+    const double tileSeconds = m_tileTimer.elapsed() / 1000.0;
+    // Write lag: time the recorders needed after the source finished the tile.
+    const double writeLagSeconds = (m_nTileSourceStoppedMs >= 0)
+            ? (m_tileTimer.elapsed() - m_nTileSourceStoppedMs) / 1000.0 : -1.0;
+
+    if (m_strTileFile.isEmpty())
+        return;
+    const QFileInfo tileInfo(m_strTileFile);
+    QFile file(QDir(tileInfo.absolutePath()).filePath("tile_stats.csv"));
+    const bool isNew = !file.exists();
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text))
+    {
+        qWarning() << "Cannot write" << file.fileName();
+        return;
+    }
+    QTextStream out(&file);
+    if (isNew)
+        out << "number,rawname,datetime,tile_time_s,write_lag_s,private_memory_mib,"
+               "active_map_processors,ring_overruns,processing_dropped_frames\n";
+    out << m_nTileNumber << ','
+        << tileInfo.fileName() << ','
+        << QDateTime::currentDateTime().toString(Qt::ISODate) << ','
+        << QString::number(tileSeconds, 'f', 3) << ','
+        << QString::number(writeLagSeconds, 'f', 3) << ','
+        << QString::number(memoryMiB, 'f', 1) << ','
+        << activeMaps << ','
+        << overruns << ','
+        << dropped << '\n';
+
+    if (overruns > 0 || dropped > 0)
+        WarnOncePerSession(QString("Tile %1 lost frames (%2 ring overruns, %3 dropped by "
+                                   "processing). See tile_stats.csv.")
+                               .arg(m_nTileNumber).arg(overruns).arg(dropped));
 }
 
 /// Requests a saved-volume slice and keeps slider/spinbox values synchronized.
@@ -1465,6 +1581,20 @@ void MainWindow::OnRecord(bool bManualStart)
     }
 //    qDebug() << "**************start " << QDateTime::currentDateTime();
     m_bRecording = true; // Recorders are configured and should participate in stop/completion logic.
+
+    // Per-tile statistics (tile_stats.csv) and ring-overrun detection for this tile.
+    const bool recordsRaw = (nDataFormat == 1 || nDataFormat == 2);
+    const bool recordsProcessed = (nDataFormat == 0 || nDataFormat == 2);
+    m_dataHandler->SetRecordingConsumers(recordsRaw, recordsProcessed);
+    m_dataHandler->TakeOverrunCount();          // Count from this tile's start.
+    m_dataProcessors->TakeDroppedFrameCount();
+    if (bManualStart)
+        m_bSessionWarningShown = false;
+    m_bTileStatsActive = true;
+    m_nTileSourceStoppedMs = -1;
+    m_nTileNumber = nNum;
+    m_strTileFile = recordsRaw ? spectralOutputPath : processedOutputPath;
+    m_tileTimer.start();
     // If no preview scan exists, start acquisition now; external mode will wait for request LOW.
     // Clear the display's recording property after source completion.
     if (!m_bScanning)
@@ -1501,6 +1631,9 @@ void MainWindow::OnStop(bool bManual)
     // Stop acquisition first, then disconnect and stop both recorder paths.
     StopDataSource(bManual);
     StopRecorder(bManual);
+    // A manual Stop ends any session, recording or preview (between TTL tiles too).
+    if (bManual)
+        OnRecordingSessionEnded();
 }
 
 /// Requests cooperative source termination.
@@ -1534,6 +1667,7 @@ void MainWindow::StopRecorder(bool bManual)
     disconnect(m_dataHandler, SIGNAL(SourceDataBufferReady(const qint16*,int,int,qlonglong)),
                m_rawdataRecorder, SLOT(OnSourceDataAvailable(const qint16*,int,int,qlonglong)));
     m_dataHandler->Stop(); // Reject queued incoming raw and processed frames.
+    m_dataHandler->SetRecordingConsumers(false, false);
     // Finalize both writers; each recorder independently updates its `IsRecording()` state.
     m_dataRecorder->Stop();
     m_rawdataRecorder->Stop();
@@ -1684,7 +1818,10 @@ void MainWindow::OnError(const QString &msg)
     // Always close active recorders on source/processing failures. Otherwise an eagerly/lazily
     // opened working file can retain its handle and never reach finalization or cleanup.
     if (m_bRecording || m_dataRecorder->IsRecording() || m_rawdataRecorder->IsRecording())
+    {
         StopRecorder(false);
+        OnRecordingSessionEnded();
+    }
     // Prevent future barrier/rearm callbacks from continuing the failed external session.
     m_bExternalTtlSessionActive = false;
     m_bExternalTtlSourceStopped = false;
@@ -1750,6 +1887,9 @@ void MainWindow::OnRecorderStopped()
     // Wait until both recorder objects report they are no longer accepting frames.
     if (!m_dataRecorder->IsRecording() && !m_rawdataRecorder->IsRecording())
     {
+        // Every enabled recorder has closed this tile's files.
+        WriteTileStats();
+
         // Non-3D uncompressed processed output has no specialized saved-file signal.
         const QStringList pendingKeys = m_pendingFileMappings.keys();
         foreach (const QString& pendingKey, pendingKeys)
@@ -1798,6 +1938,7 @@ void MainWindow::OnRecorderStopped()
         }
 
         int nScanMode = Global::ptr()->GetScanMode(); // Mode used by legacy non-TTL repetition.
+        bool bAnotherTileScheduled = false; // True when OnAutoRecord continues this session.
         if (nScanMode == Global::Mode3D) // && Global::mSettingsRecording["StopRecordingByVolume"].toBool())
         {
             qDebug() << "volumes to save" << m_nVolumesToSave;
@@ -1808,6 +1949,7 @@ void MainWindow::OnRecorderStopped()
                 if (m_nVolumesToSave > 0)
                 {
                     QTimer::singleShot(200, this, SLOT(OnAutoRecord()));
+                    bAnotherTileScheduled = true;
                 }
             }
             else
@@ -1816,10 +1958,15 @@ void MainWindow::OnRecorderStopped()
                 {
                     m_bScanRequestedFromClient = false;
                     QTimer::singleShot(200, this, SLOT(OnAutoRecord()));
+                    bAnotherTileScheduled = true;
                 }
             }
             qDebug() << "saving completed";
         }
+
+        // Without a follow-up tile the non-TTL recording session is over.
+        if (!bAnotherTileScheduled)
+            OnRecordingSessionEnded();
     }
 
     // send msg
@@ -1838,6 +1985,8 @@ void MainWindow::OnDataSourceStopped()
         m_bScanning = false; // Permit the next `OnRecord(false)` to start a new scan.
         m_bRecording = false; // Current tile's recording orchestration has ended.
         m_bExternalTtlSourceStopped = true; // Satisfy source half of the rearm barrier.
+        if (m_bTileStatsActive && m_nTileSourceStoppedMs < 0)
+            m_nTileSourceStoppedMs = m_tileTimer.elapsed();
         qDebug() << "External TTL tile acquisition completed";
         TryRearmExternalTtlRecording();
         return;
@@ -1937,6 +2086,7 @@ void MainWindow::TryRearmExternalTtlRecording()
         m_dataSource->SetRecording(false);
         m_dataSource->PostRecordingCleanUp();
         qDebug() << "External TTL finite tile limit completed";
+        OnRecordingSessionEnded();
         return;
     }
 

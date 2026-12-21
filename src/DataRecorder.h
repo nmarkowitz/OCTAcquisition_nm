@@ -46,6 +46,8 @@ public:
     {
         return m_bRecording;
     }
+    /// Number of per-tile MapProcessors still holding a volume. Thread-safe.
+    int ActiveMapProcessorCount();
 
 signals:
     /// Reports a file-open, processing, or map-generation failure.
@@ -68,6 +70,9 @@ signals:
     /// frames never reached the recorder (for example, dropped by overloaded processing).
     void MapFramesMissing(const QString& filename, int missingFrames);
     void StopRequested(); // Queues writer closure onto this recorder object's thread.
+    /// Emitted once per delivered frame, whether written or skipped, so DataStreamHandler can tell
+    /// how far behind this recorder is. Connect with Qt::DirectConnection.
+    void FrameConsumed();
 
 public slots:
     /// Prepares the configured output and begins accepting frames; NIfTI opens on the first frame.

@@ -65,6 +65,7 @@ signals:
     void SliceRequested(int nPlane, int nSliceNumber); // Requests a displayed volume plane/slice.
     void TurnOnSLDRequested(bool bOn); // Requests optional swept-laser diode output state.
     void Request3DFocusFinding(const QString& filename); // Starts focus analysis for a saved volume.
+    void VolumeLoadRequested(const QString& filename); // Loads a saved volume on the reader thread.
 
 public slots:
     void OnSettings(); // Opens and applies the application settings dialog.
@@ -97,6 +98,9 @@ public slots:
     void On3DDataSaved(const QString& filename); // Handles completed processed volume output.
     void On2DMapsSaved(const QStringList& filenames); // Handles completed derived-map outputs.
     void OnRawDataSaved(const QString& filename); // Handles completed raw volume output.
+    void OnVolumeLoaded(bool ok); // Enables the slice controls once a saved volume is loaded.
+    /// Reports a processed tile whose maps were written with frames left blank.
+    void OnMapFramesMissing(const QString& filename, int missingFrames);
     /// Routes a background-compression result through the existing processed/raw completion path.
     /// @param filename Final acquisition-directory `.nii.gz` after successful publication.
     /// @param rawData True for spectral/raw output and false for processed output.
@@ -220,6 +224,24 @@ private:
     bool                m_bExternalTtlSourceStopped; // Source half of the rearm barrier.
     bool                m_bExternalTtlCompletionRequested; // Recorder half and duplicate guard.
     bool                m_bExternalTtlRearmPending; // Prevents duplicate queued OnRecord calls.
+
+    /// Ends a recording session: loads the last processed volume for the slice controls and
+    /// schedules release of the stream rings. Called when the tile limit is reached, on Stop and
+    /// on an error.
+    void OnRecordingSessionEnded();
+    /// Appends this tile's row to tile_stats.csv in the dataset folder.
+    void WriteTileStats();
+    /// Shows one non-blocking warning per recording session.
+    void WarnOncePerSession(const QString& message);
+
+    QString m_strLastProcessedVolume; // Newest saved processed volume of the session, for viewing.
+    bool m_bSessionWarningShown; // The once-per-session data-loss warning has been shown.
+    // Per-tile statistics for tile_stats.csv, set when a tile's recorders start.
+    bool m_bTileStatsActive;
+    QElapsedTimer m_tileTimer; // Started with the tile's recorders.
+    qint64 m_nTileSourceStoppedMs; // Tile time at which the source stopped, or -1.
+    qlonglong m_nTileNumber; // Spectral sequence number of the tile.
+    QString m_strTileFile; // Absolute path of the tile's main output (raw if recorded).
 };
 
 #endif // MAINWINDOW_H: prevent duplicate orchestration declarations.

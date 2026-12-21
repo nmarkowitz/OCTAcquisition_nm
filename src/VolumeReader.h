@@ -37,9 +37,13 @@ public:
 signals:
     void SliceDataReady(const char* buffer_out, int nPlane, int nSliceNumber);
     void ToReadSlice(int nPlane, int nSliceNumber);
+    // Result of Load(): true when the volume is open and GetVolumeInfo() describes it.
+    void VolumeLoaded(bool ok);
 
 public slots:
     void RequestSlice(int nPlane, int nSliceNumber);
+    // Opens a saved volume on this object's thread and reports the result through VolumeLoaded.
+    void Load(const QString& filename);
     bool ReadSlice(int nPlane, int nSliceNumber, void* buffer = NULL);
 
 private:

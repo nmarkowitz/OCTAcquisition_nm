@@ -13,6 +13,8 @@
 #include <QThread>
 // Serialize ring mutations performed from acquisition and processing callbacks.
 #include <QMutex>
+// Lock-free counters shared with recorder threads for ring-overrun detection.
+#include <QAtomicInt>
 
 /// Copies source frames into bounded rings and dispatches processing/display work.
 ///
@@ -37,6 +39,14 @@ public:
     int GetCurrentSourceFrame()
     {
         return m_nSourceFrame;
+    }
+    /// Selects which rings have a recorder consuming them, so recycling a slot that recorder has
+    /// not written yet counts as an overrun. Clears the pending counts. Thread-safe.
+    void SetRecordingConsumers(bool raw, bool processed);
+    /// Returns the number of ring overruns since the last call and resets it. Thread-safe.
+    int TakeOverrunCount()
+    {
+        return m_nOverruns.fetchAndStoreOrdered(0);
     }
 
 signals:
@@ -74,6 +84,19 @@ public slots:
     {
         m_nSizeZ = n;
     }
+    /// Called (directly, from the raw recorder's thread) once per raw frame it has handled.
+    void OnRawFrameConsumed()
+    {
+        m_nRawPending.fetchAndAddOrdered(-1);
+    }
+    /// Called (directly, from the processed recorder's thread) once per processed frame handled.
+    void OnProcessedFrameConsumed()
+    {
+        m_nProcessedPending.fetchAndAddOrdered(-1);
+    }
+    /// Frees both rings if the handler is still stopped, i.e. no new scan has started since the
+    /// recording session ended. MainWindow schedules this after a delay so queued receivers drain.
+    void ReleaseBuffersIfStopped();
 
 private:
     int   m_nSourceFrame; // Highest source frame number accepted during the current run.
@@ -93,6 +116,14 @@ private:
     int   m_nMaxFrame; // SizeY-derived boundary used by the generic 3D stop path.
 
     QMutex m_mutex; // Protects ring mutation and raw-frame dispatch from concurrent callbacks.
+    // Overrun detection. Pending = frames handed to a consuming recorder and not yet handled by
+    // it; consumption is in order, so recycling the oldest slot while pending >= ring size
+    // overwrites a frame that recorder has not written yet.
+    QAtomicInt m_bCountRaw;
+    QAtomicInt m_bCountProcessed;
+    QAtomicInt m_nRawPending;
+    QAtomicInt m_nProcessedPending;
+    QAtomicInt m_nOverruns;
 };
 
 #endif // DATASTREAMHANDLER_H: prevent duplicate handler declarations.

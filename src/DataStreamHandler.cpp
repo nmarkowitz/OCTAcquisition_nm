@@ -78,6 +78,24 @@ void DataStreamHandler::SetDataInfo(const QVariantMap& info)
     m_nMaxFrame = info["SizeY"].toInt(); // Generic 3D boundary used to emit `MaxFrameReached()`.
 }
 
+void DataStreamHandler::SetRecordingConsumers(bool raw, bool processed)
+{
+    m_nRawPending.storeRelease(0);
+    m_nProcessedPending.storeRelease(0);
+    m_bCountRaw.storeRelease(raw ? 1 : 0);
+    m_bCountProcessed.storeRelease(processed ? 1 : 0);
+}
+
+void DataStreamHandler::ReleaseBuffersIfStopped()
+{
+    QMutexLocker ml(&m_mutex);
+    if (!m_bStopped)
+        return; // A new scan has started and owns the rings again.
+    qDebug() << "Releasing stream rings:" << m_bufferSource.size() << "raw and"
+             << m_bufferProcessed.size() << "processed frames";
+    ReleaseAllBuffers();
+}
+
 /// Deletes every raw and processed array and leaves both rings empty.
 void DataStreamHandler::ReleaseAllBuffers()
 {
@@ -131,6 +149,8 @@ void DataStreamHandler::OnSourceDataAvailable(const qint16 *ptr, int nsize, int 
             m_bufferSource << buffer;
             bBufferAvailable = true;
             // Publish the stable handler-owned pointer to raw recorders/consumers.
+            if (m_bCountRaw.loadAcquire())
+                m_nRawPending.fetchAndAddOrdered(1);
             emit SourceDataBufferReady(buffer, nsize, frame_number, scanId);
         }
     }
@@ -141,9 +161,14 @@ void DataStreamHandler::OnSourceDataAvailable(const qint16 *ptr, int nsize, int 
         qint16* oldest = m_bufferSource[0]; // Oldest owned allocation selected for reuse.
         // Remove it from the head before replacing its contents and appending it as newest.
         m_bufferSource.removeAt(0);
+        // The slot about to be overwritten still holds a frame the raw recorder has not written.
+        if (m_bCountRaw.loadAcquire() && m_nRawPending.loadAcquire() >= m_bufferSource.size() + 1)
+            m_nOverruns.fetchAndAddOrdered(1);
         // Overwrite the recycled allocation with the current source frame.
         memcpy(oldest, ptr, nsize*sizeof(qint16));
         m_bufferSource << oldest;
+        if (m_bCountRaw.loadAcquire())
+            m_nRawPending.fetchAndAddOrdered(1);
         emit SourceDataBufferReady(oldest, nsize, frame_number, scanId);
     }
 
@@ -192,6 +217,8 @@ void DataStreamHandler::OnFrameProcessed(const float* ptr, int nsize, int frame_
             m_bufferProcessed << buffer;
             bBufferAvailable = true;
             // Publish the stable copied pointer to processed-data recorders.
+            if (m_bCountProcessed.loadAcquire())
+                m_nProcessedPending.fetchAndAddOrdered(1);
             emit ProcessedDataReady(buffer, nsize, frame_number, scanId, second_angle);
         }
     }
@@ -202,9 +229,15 @@ void DataStreamHandler::OnFrameProcessed(const float* ptr, int nsize, int frame_
 //        qDebug() << "Buffer full" << m_nSourceFrame << frame_number;
         QMutexLocker ml(&m_mutex); // Protect removal, overwrite, append, and signal emission.
         float* oldest = m_bufferProcessed[0]; // Oldest owned allocation selected for reuse.
+        // The recycled slot still holds a frame the processed recorder has not written.
+        if (m_bCountProcessed.loadAcquire() &&
+            m_nProcessedPending.loadAcquire() >= m_bufferProcessed.size())
+            m_nOverruns.fetchAndAddOrdered(1);
         m_bufferProcessed.removeAt(0);
         memcpy(oldest, ptr, nsize*sizeof(float));
         m_bufferProcessed << oldest;
+        if (m_bCountProcessed.loadAcquire())
+            m_nProcessedPending.fetchAndAddOrdered(1);
         emit ProcessedDataReady(oldest, nsize, frame_number, scanId, second_angle);
     }
 

@@ -6,6 +6,7 @@
 #include <QThread>
 #include <QVariantMap>
 #include <QMutex>
+#include <QAtomicInt>
 
 #define NUM_OF_PROCESSORS   256
 
@@ -20,6 +21,12 @@ public:
     ~DataProcessors();
 
     void InitializeAll();
+    /// Frames dropped because every processor was busy, since the last call; resets the count.
+    /// Thread-safe.
+    int TakeDroppedFrameCount()
+    {
+        return m_nDroppedFrames.fetchAndStoreOrdered(0);
+    }
 
 signals:
     void ProcessedDataAvailable(const float* buffer, int nSize, int nFrame, qlonglong scan_id, bool second_angle);
@@ -55,6 +62,7 @@ protected:
     QMutex                  m_mutex;
     QList<float*>           m_buffers;
     int                     m_nDataSize;
+    QAtomicInt              m_nDroppedFrames; // Frames dropped while overloaded.
 };
 
 

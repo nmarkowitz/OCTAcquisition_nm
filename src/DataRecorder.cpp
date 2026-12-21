@@ -105,6 +105,12 @@ DataRecorder::~DataRecorder()
     m_dataFocus2 = NULL;
 }
 
+int DataRecorder::ActiveMapProcessorCount()
+{
+    QMutexLocker locker(&m_mutex);
+    return m_mapProcessors.count();
+}
+
 /// Schedules deletion of all per-scan map processors and empties the ownership map.
 void DataRecorder::ClearMapProcessors()
 {
@@ -441,8 +447,20 @@ void DataRecorder::DoClose()
 /// @param nSize Number of raw samples in `buffer`.
 /// @param frame_number Absolute source frame sequence.
 /// @param scan_id Scan correlation identifier; raw writing does not otherwise use it.
+namespace
+{
+/// Emits DataRecorder::FrameConsumed when a frame-delivery slot returns, after any write.
+struct FrameConsumedOnExit
+{
+    explicit FrameConsumedOnExit(DataRecorder* recorder) : m_recorder(recorder) {}
+    ~FrameConsumedOnExit() { emit m_recorder->FrameConsumed(); }
+    DataRecorder* m_recorder;
+};
+} // namespace
+
 void DataRecorder::OnSourceDataAvailable(const qint16* buffer, int nSize, int frame_number, qlonglong scan_id)
 {
+    FrameConsumedOnExit consumed(this); // Report this frame as handled once it has been written.
     Q_UNUSED(scan_id); // Raw output ordering is determined by frame number and recorder session.
 //    if (frame_number > 600)
 //        qDebug() << "raw " << frame_number;
@@ -573,6 +591,7 @@ void DataRecorder::OnMapSaved(const QStringList &filenames, qlonglong scan_id)
 /// @param second_angle True when this result came from the secondary acquisition angle.
 void DataRecorder::OnProcessedDataAvailable(const float *buffer, int nSize, int frame_number, qlonglong scan_id, bool second_angle)
 {
+    FrameConsumedOnExit consumed(this); // Report this frame as handled once it has been written.
 //    qDebug() << "processed" << frame_number << m_nStartFrame;
     // Ignore processed frames produced before this recording session's selected start frame.
     if (frame_number >= m_nStartFrame)

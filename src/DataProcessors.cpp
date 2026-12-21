@@ -92,6 +92,7 @@ void DataProcessors::OnSourceDataAvailable(const qint16 *data, int nSize, int nF
         if (m_idleProcessors.isEmpty())
         {
             qDebug() << "overloaded";
+            m_nDroppedFrames.fetchAndAddOrdered(1);
         }
         else
         {
